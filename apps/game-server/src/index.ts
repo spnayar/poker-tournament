@@ -200,6 +200,10 @@ function blindTimerKey(tournamentId: string, gameNumber: number): string {
   return `tournament:${tournamentId}:game:${gameNumber}:blind-timer`;
 }
 
+function syncSeqKey(tournamentId: string, gameNumber: number): string {
+  return `tournament:${tournamentId}:game:${gameNumber}:syncSeq`;
+}
+
 type TournamentSettings = {
   buyInCents: number;
   payoutPercents: unknown;
@@ -238,6 +242,14 @@ async function persistRoom(tournamentId: string, room: TournamentRoom): Promise<
   await redis.set(
     blindTimerKey(tournamentId, room.gameNumber),
     JSON.stringify(room.blindTimer.toSnapshot()),
+    "EX",
+    SNAPSHOT_TTL_SEC
+  );
+  // Keep syncSeq monotonic across process recycle so clients do not reject
+  // post-restart TABLE_STATE as stale (stuck showdown until hard refresh).
+  await redis.set(
+    syncSeqKey(tournamentId, room.gameNumber),
+    String(room.syncSeq),
     "EX",
     SNAPSHOT_TTL_SEC
   );
@@ -554,6 +566,15 @@ async function loadOrCreateRoom(tournamentId: string): Promise<TournamentRoom | 
         ? (JSON.parse(timerRaw) as BlindTimerSnapshot)
         : undefined;
       const room = buildRoom(table, tournament, runningGame, timerSnapshot);
+      const seqRaw = await redis.get(
+        syncSeqKey(tournamentId, runningGame.gameNumber)
+      );
+      if (seqRaw) {
+        const parsed = parseInt(seqRaw, 10);
+        if (Number.isFinite(parsed) && parsed >= 0) {
+          room.syncSeq = parsed;
+        }
+      }
       rooms.set(tournamentId, room);
       const changed = await syncSeatIdentitiesFromDb(tournamentId, room);
       if (changed) {
@@ -580,6 +601,32 @@ function emitToPlayer(
   if (sock) sock.emit(event, payload);
 }
 
+/** Re-join seated sockets before room broadcast — membership can drift. */
+function ensureSeatedSocketsInRoom(
+  tournamentId: string,
+  room: TournamentRoom
+): void {
+  const roomName = `tournament:${tournamentId}`;
+  for (const socketId of room.playerSockets.values()) {
+    const sock = io.sockets.sockets.get(socketId);
+    if (sock) void sock.join(roomName);
+  }
+}
+
+/** Room broadcast + direct emit so seated clients cannot miss TABLE_STATE. */
+function broadcastTableState(
+  tournamentId: string,
+  room: TournamentRoom,
+  state: TableState
+): void {
+  ensureSeatedSocketsInRoom(tournamentId, room);
+  io.to(`tournament:${tournamentId}`).emit(ServerEvents.TABLE_STATE, state);
+  for (const uid of room.seatByUserId.keys()) {
+    if (!room.playerSockets.has(uid)) continue;
+    emitToPlayer(room, uid, ServerEvents.TABLE_STATE, state);
+  }
+}
+
 function sendPrivateStateToSocket(
   socket: import("socket.io").Socket,
   room: TournamentRoom,
@@ -604,7 +651,7 @@ function sendPrivateStateToSocket(
 
 function syncPlayerState(room: TournamentRoom, tournamentId: string): void {
   const state = publicTableState(room);
-  io.to(`tournament:${tournamentId}`).emit(ServerEvents.TABLE_STATE, state);
+  broadcastTableState(tournamentId, room, state);
 
   for (const [uid] of room.seatByUserId) {
     if (!room.playerSockets.has(uid)) continue;
@@ -674,6 +721,10 @@ async function processTableEvents(
 
   for (const payload of handResults) {
     io.to(`tournament:${tournamentId}`).emit(ServerEvents.HAND_RESULT, payload);
+    for (const uid of room.seatByUserId.keys()) {
+      if (!room.playerSockets.has(uid)) continue;
+      emitToPlayer(room, uid, ServerEvents.HAND_RESULT, payload);
+    }
   }
 
   await persistRoom(tournamentId, room);
@@ -908,6 +959,7 @@ async function clearGameRedis(tournamentId: string, gameNumber: number): Promise
   await redis.del(begunKey(tournamentId, gameNumber));
   await redis.del(beginLockKey(tournamentId, gameNumber));
   await redis.del(blindTimerKey(tournamentId, gameNumber));
+  await redis.del(syncSeqKey(tournamentId, gameNumber));
 }
 
 async function finishGame(
@@ -1392,10 +1444,7 @@ app.post("/tournaments/:id/settings", requireGameServerSecret, (req, res) => {
       room.actionTimerConfiguredSeconds = next;
     }
     applied = true;
-    io.to(`tournament:${id}`).emit(
-      ServerEvents.TABLE_STATE,
-      publicTableState(room)
-    );
+    broadcastTableState(id, room, publicTableState(room));
   }
 
   res.json({ ok: true, applied });
@@ -1841,10 +1890,7 @@ io.on("connection", (socket) => {
     room.actionDeadlineAt = null;
     room.actionTimerPaused = true;
     room.actionTimerPausedRemainingMs = remaining;
-    io.to(`tournament:${tournamentId}`).emit(
-      ServerEvents.TABLE_STATE,
-      publicTableState(room)
-    );
+    broadcastTableState(tournamentId, room, publicTableState(room));
   });
 
   socket.on(ClientEvents.RESUME_ACTION_TIMER, async () => {
@@ -1866,17 +1912,11 @@ io.on("connection", (socket) => {
     room.actionTimerPaused = false;
     room.actionTimerPausedRemainingMs = null;
     if (room.actionTimerSeconds <= 0) {
-      io.to(`tournament:${tournamentId}`).emit(
-        ServerEvents.TABLE_STATE,
-        publicTableState(room)
-      );
+      broadcastTableState(tournamentId, room, publicTableState(room));
       return;
     }
     armActionTimer(tournamentId, room, Math.max(1_000, remaining));
-    io.to(`tournament:${tournamentId}`).emit(
-      ServerEvents.TABLE_STATE,
-      publicTableState(room)
-    );
+    broadcastTableState(tournamentId, room, publicTableState(room));
   });
 
   socket.on(ClientEvents.RESET_ACTION_TIMER, async () => {
@@ -1900,10 +1940,7 @@ io.on("connection", (socket) => {
           : 60;
     }
     armActionTimer(tournamentId, room);
-    io.to(`tournament:${tournamentId}`).emit(
-      ServerEvents.TABLE_STATE,
-      publicTableState(room)
-    );
+    broadcastTableState(tournamentId, room, publicTableState(room));
   });
 
   socket.on(ClientEvents.DISABLE_ACTION_TIMER, async () => {
@@ -1922,10 +1959,7 @@ io.on("connection", (socket) => {
 
     room.actionTimerSeconds = 0;
     clearActionTimer(room);
-    io.to(`tournament:${tournamentId}`).emit(
-      ServerEvents.TABLE_STATE,
-      publicTableState(room)
-    );
+    broadcastTableState(tournamentId, room, publicTableState(room));
   });
 
   socket.on(ClientEvents.ADVANCE_BLIND_LEVEL, async (data: unknown) => {
@@ -2043,10 +2077,7 @@ io.on("connection", (socket) => {
     if (room.playerSockets.get(user.userId) !== socket.id) return;
 
     room.playerSockets.delete(user.userId);
-    io.to(`tournament:${tournamentId}`).emit(
-      ServerEvents.TABLE_STATE,
-      publicTableState(room)
-    );
+    broadcastTableState(tournamentId, room, publicTableState(room));
 
     if (socket.data.watchingOnly) return;
     // Pre-start sitters stay present — no Away / auto check-fold until randomize.
