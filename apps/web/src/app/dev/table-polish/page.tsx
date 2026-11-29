@@ -276,6 +276,7 @@ export default function TablePolishPreviewPage() {
                   phase="flop"
                   animateDeal={false}
                   actionDeadlineAt={Date.now() + 18000}
+                  serverNow={Date.now()}
                 />
               </div>
             </div>
@@ -298,6 +299,7 @@ export default function TablePolishPreviewPage() {
             totalPot={450}
             bigBlind={50}
             actionDeadlineAt={Date.now() + 18000}
+            serverNow={Date.now()}
           />
         </div>
       </div>

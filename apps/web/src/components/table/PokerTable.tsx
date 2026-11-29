@@ -19,7 +19,12 @@ import {
   seatAnchorTransformFromY,
 } from "./tableLayout";
 import type { SeatPublic, ShownHand } from "@poker/protocol";
-import { hostSeatControl } from "@poker/protocol";
+import {
+  actionTimerDisplaySeconds,
+  actionTimerRemainingSeconds,
+  hostSeatControl,
+} from "@poker/protocol";
+import { useServerSyncedNow } from "@/hooks/useServerSyncedNow";
 import {
   opponentHolePresentation,
   seatVisualKind,
@@ -355,7 +360,7 @@ export function PlayerSeat({
             : null}
         </div>
 
-        {isActive && actionSecondsLeft !== null ? (
+        {isActive && actionSecondsLeft != null && actionSecondsLeft > 0 ? (
           <span
             className={`shrink-0 px-1.5 py-0.5 rounded-md text-[10px] font-mono font-bold ${
               actionSecondsLeft <= 10
@@ -464,6 +469,8 @@ interface PokerTableProps {
   onVisibleBoardChange?: (board: (string | undefined)[]) => void;
   isHost?: boolean;
   actionDeadlineAt?: number | null;
+  /** Server wall-clock from TABLE_STATE; corrects client clock skew. */
+  serverNow?: number | null;
   actionTimerPaused?: boolean;
   actionTimerPausedRemainingMs?: number | null;
   speakingUserIds?: string[];
@@ -489,6 +496,7 @@ export function PokerTable({
   onVisibleBoardChange,
   isHost = false,
   actionDeadlineAt = null,
+  serverNow = null,
   actionTimerPaused = false,
   actionTimerPausedRemainingMs = null,
   speakingUserIds = [],
@@ -580,22 +588,22 @@ export function PokerTable({
     };
   }, []);
 
-  const [nowMs, setNowMs] = useState(() => Date.now());
-  useEffect(() => {
-    if (!actionDeadlineAt || actionTimerPaused) return;
-    setNowMs(Date.now());
-    const id = setInterval(() => setNowMs(Date.now()), 250);
-    return () => clearInterval(id);
-  }, [actionDeadlineAt, actionTimerPaused, currentActorSeat]);
+  const timerActive =
+    currentActorSeat !== null &&
+    (!!actionDeadlineAt || actionTimerPaused);
+  const syncedNowMs = useServerSyncedNow(serverNow, timerActive && !actionTimerPaused);
 
   const actionSecondsLeft =
     currentActorSeat === null
       ? null
-      : actionTimerPaused && actionTimerPausedRemainingMs != null
-        ? Math.max(0, Math.ceil(actionTimerPausedRemainingMs / 1000))
-        : actionDeadlineAt
-          ? Math.max(0, Math.ceil((actionDeadlineAt - nowMs) / 1000))
-          : null;
+      : actionTimerDisplaySeconds(
+          actionTimerRemainingSeconds({
+            deadlineAt: actionDeadlineAt,
+            nowMs: syncedNowMs,
+            paused: actionTimerPaused,
+            pausedRemainingMs: actionTimerPausedRemainingMs,
+          })
+        );
 
   return (
     <div className="relative w-full h-full max-h-full mx-auto aspect-[4/3] max-sm:aspect-auto overflow-visible">

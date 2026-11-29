@@ -2,6 +2,8 @@
 
 import { useState, useEffect, useMemo } from "react";
 import type { LegalActions } from "@poker/protocol";
+import { actionTimerRemainingSeconds } from "@poker/protocol";
+import { useServerSyncedNow } from "@/hooks/useServerSyncedNow";
 import {
   clamp,
   nudgeWagerAmount,
@@ -20,6 +22,8 @@ interface ActionPanelProps {
   awayBanner?: string | null;
   /** Action timer deadline (ms); warned while confirming all-in. */
   actionDeadlineAt?: number | null;
+  /** Server wall-clock from TABLE_STATE; corrects client clock skew. */
+  serverNow?: number | null;
   /** Live pot for Pot preset sizing. */
   totalPot?: number;
   /** Current big blind — used for BB-aligned +/- / slider steps. */
@@ -104,6 +108,7 @@ export function ActionPanel({
   waitingLabel = "Waiting for other players...",
   awayBanner = null,
   actionDeadlineAt = null,
+  serverNow = null,
   totalPot = 0,
   bigBlind,
 }: ActionPanelProps) {
@@ -129,18 +134,17 @@ export function ActionPanel({
 
   const [amountInput, setAmountInput] = useState("");
   const [showAllIn, setShowAllIn] = useState(false);
-  const [nowMs, setNowMs] = useState(() => Date.now());
-
-  useEffect(() => {
-    if (!actionDeadlineAt || !showAllIn) return;
-    setNowMs(Date.now());
-    const id = setInterval(() => setNowMs(Date.now()), 250);
-    return () => clearInterval(id);
-  }, [actionDeadlineAt, showAllIn]);
+  const syncedNowMs = useServerSyncedNow(
+    serverNow,
+    !!actionDeadlineAt && showAllIn
+  );
 
   const actionSecondsLeft =
     actionDeadlineAt && showAllIn
-      ? Math.max(0, Math.ceil((actionDeadlineAt - nowMs) / 1000))
+      ? actionTimerRemainingSeconds({
+          deadlineAt: actionDeadlineAt,
+          nowMs: syncedNowMs,
+        })
       : null;
 
   useEffect(() => {
@@ -388,7 +392,7 @@ export function ActionPanel({
                   className={`${presetBtn} border-amber-400/70 bg-amber-500/20 text-amber-200 hover:bg-amber-500/30 px-2`}
                 >
                   OK {legal.allInAmount.toLocaleString()}
-                  {actionSecondsLeft !== null ? (
+                  {actionSecondsLeft != null && actionSecondsLeft > 0 ? (
                     <span
                       className={`ml-1 text-[10px] ${
                         actionSecondsLeft <= 10

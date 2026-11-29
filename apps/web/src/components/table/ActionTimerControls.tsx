@@ -1,12 +1,18 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import {
+  actionTimerDisplaySeconds,
+  actionTimerRemainingSeconds,
+} from "@poker/protocol";
+import { useServerSyncedNow } from "@/hooks/useServerSyncedNow";
 
 interface ActionTimerControlsProps {
   actionTimerSeconds: number;
   actionTimerPaused: boolean;
   actionDeadlineAt: number | null;
   actionTimerPausedRemainingMs: number | null;
+  /** Server wall-clock from TABLE_STATE; corrects client clock skew. */
+  serverNow?: number | null;
   onPause: () => void;
   onResume: () => void;
   onReset: () => void;
@@ -19,27 +25,26 @@ export function ActionTimerControls({
   actionTimerPaused,
   actionDeadlineAt,
   actionTimerPausedRemainingMs,
+  serverNow = null,
   onPause,
   onResume,
   onReset,
   onDisable,
   actionLoading = false,
 }: ActionTimerControlsProps) {
-  const [nowMs, setNowMs] = useState(() => Date.now());
-  useEffect(() => {
-    if (!actionDeadlineAt || actionTimerPaused) return;
-    setNowMs(Date.now());
-    const id = setInterval(() => setNowMs(Date.now()), 250);
-    return () => clearInterval(id);
-  }, [actionDeadlineAt, actionTimerPaused]);
+  const ticking = !!actionDeadlineAt && !actionTimerPaused;
+  const syncedNowMs = useServerSyncedNow(serverNow, ticking);
 
+  const rawSecondsLeft = actionTimerRemainingSeconds({
+    deadlineAt: actionDeadlineAt,
+    nowMs: syncedNowMs,
+    paused: actionTimerPaused,
+    pausedRemainingMs: actionTimerPausedRemainingMs,
+  });
+  // Live countdown: hide expired 0 (waiting). Paused may still show 0s.
   const actionSecondsLeft = actionTimerPaused
-    ? actionTimerPausedRemainingMs != null
-      ? Math.max(0, Math.ceil(actionTimerPausedRemainingMs / 1000))
-      : null
-    : actionDeadlineAt
-      ? Math.max(0, Math.ceil((actionDeadlineAt - nowMs) / 1000))
-      : null;
+    ? rawSecondsLeft
+    : actionTimerDisplaySeconds(rawSecondsLeft);
 
   const enabled = actionTimerSeconds > 0;
   const timerLabel = !enabled
@@ -48,7 +53,9 @@ export function ActionTimerControls({
       ? `Paused ${actionSecondsLeft ?? ""}s`.trim()
       : actionSecondsLeft !== null
         ? `${actionSecondsLeft}s`
-        : `${actionTimerSeconds}s`;
+        : actionDeadlineAt
+          ? "…"
+          : `${actionTimerSeconds}s`;
 
   return (
     <div className="table-chrome rounded-md px-2 py-1 mb-1.5 shrink-0">
