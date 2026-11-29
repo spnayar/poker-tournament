@@ -44,15 +44,12 @@ const CHROME_SELECTORS = [
   ".sharee-container-box",
 ];
 
-export function findSdkMediaForName(
-  sdkRoot: ParentNode,
-  displayName: string
+function findMediaInScope(
+  scope: ParentNode,
+  key: string
 ): HTMLVideoElement | HTMLCanvasElement | null {
-  const key = normalizeZoomDisplayName(displayName);
-  if (!key) return null;
-
   for (const frameSel of FRAME_SELECTORS) {
-    for (const frame of Array.from(sdkRoot.querySelectorAll(frameSel))) {
+    for (const frame of Array.from(scope.querySelectorAll(frameSel))) {
       let label = "";
       for (const nameSel of NAME_SELECTORS) {
         const el = frame.querySelector(nameSel);
@@ -69,9 +66,9 @@ export function findSdkMediaForName(
     }
   }
 
-  // Fallback: scan any name+media pairing under the root.
+  // Fallback: scan any name+media pairing under the scope.
   for (const nameSel of NAME_SELECTORS) {
-    for (const nameEl of Array.from(sdkRoot.querySelectorAll(nameSel))) {
+    for (const nameEl of Array.from(scope.querySelectorAll(nameSel))) {
       if (normalizeZoomDisplayName(nameEl.textContent ?? "") !== key) continue;
       const host =
         nameEl.closest(FRAME_SELECTORS.join(",")) ?? nameEl.parentElement;
@@ -83,6 +80,30 @@ export function findSdkMediaForName(
         return media;
       }
     }
+  }
+
+  return null;
+}
+
+/**
+ * Locate Zoom gallery/speaker media for a participant name.
+ * Prefer `sdkRoot`, then fall back to `document` — Component View sometimes
+ * portals frames outside zoomAppRoot, which left custom tiles blank.
+ */
+export function findSdkMediaForName(
+  sdkRoot: ParentNode | null | undefined,
+  displayName: string
+): HTMLVideoElement | HTMLCanvasElement | null {
+  const key = normalizeZoomDisplayName(displayName);
+  if (!key) return null;
+
+  if (sdkRoot) {
+    const hit = findMediaInScope(sdkRoot, key);
+    if (hit) return hit;
+  }
+
+  if (typeof document !== "undefined" && sdkRoot !== document) {
+    return findMediaInScope(document, key);
   }
 
   return null;
@@ -161,7 +182,7 @@ export type FaceBlitHandle = {
  * Continuously blit SDK media for `displayName` into `dest` until stopped.
  */
 export function startFaceBlit(
-  sdkRoot: HTMLElement,
+  sdkRoot: HTMLElement | null,
   displayName: string,
   dest: HTMLCanvasElement
 ): FaceBlitHandle {
@@ -185,4 +206,26 @@ export function startFaceBlit(
       if (raf) cancelAnimationFrame(raf);
     },
   };
+}
+
+/** Capture one cover-blitted JPEG for relay (shared-join viewers). */
+export function captureFaceJpeg(
+  sdkRoot: HTMLElement | null,
+  displayName: string,
+  width: number,
+  height: number,
+  quality = 0.55
+): string | null {
+  const source = findSdkMediaForName(sdkRoot, displayName);
+  if (!source) return null;
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  blitCover(source, canvas);
+  try {
+    const url = canvas.toDataURL("image/jpeg", quality);
+    return url.startsWith("data:image/jpeg") ? url : null;
+  } catch {
+    return null;
+  }
 }

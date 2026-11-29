@@ -261,6 +261,10 @@ export const ServerEvents = {
   GAME_FINISHED: "game:finished",
   GAME_STARTED: "game:started",
   ERROR: "error",
+  /** Shared Zoom faces: publisher/viewer status for one Meeting SDK join. */
+  ZOOM_FACES_STATUS: "zoom:faces:status",
+  ZOOM_FACES_FRAMES: "zoom:faces:frames",
+  ZOOM_FACES_SPEAKING: "zoom:faces:speaking",
 } as const;
 
 export const ClientEvents = {
@@ -283,6 +287,14 @@ export const ClientEvents = {
   SKIP_PLAYER: "player:skip",
   UNSKIP_PLAYER: "player:unskip",
   CHOP_TOURNAMENT: "tournament:chop",
+  /** Claim sole Meeting SDK publisher for this night's Zoom faces. */
+  ZOOM_FACES_CLAIM: "zoom:faces:claim",
+  ZOOM_FACES_RELEASE: "zoom:faces:release",
+  ZOOM_FACES_SUBSCRIBE: "zoom:faces:subscribe",
+  ZOOM_FACES_UNSUBSCRIBE: "zoom:faces:unsubscribe",
+  ZOOM_FACES_FRAMES: "zoom:faces:frames",
+  ZOOM_FACES_SPEAKING: "zoom:faces:speaking",
+  ZOOM_FACES_STATUS_REQUEST: "zoom:faces:status-request",
 } as const;
 
 export const SeatIdPayloadSchema = z.object({
@@ -718,5 +730,6 @@ export function parseGameFunStats(raw: unknown): GameFunStats {
 export * from "./blinds";
 export * from "./chop";
 export * from "./actionTimer";
+export * from "./zoomFaces";
 // Secrets stay on "@poker/protocol/server". Re-exporting them here puts
 // Node-only code in the Next.js client bundle and fails the production build.

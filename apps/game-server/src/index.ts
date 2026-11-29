@@ -42,6 +42,16 @@ import {
   secretsEqual,
 } from "@poker/protocol/server";
 import { BlindTimer, type BlindTimerSnapshot } from "./blindTimer";
+import {
+  handleZoomFacesClaim,
+  handleZoomFacesDisconnect,
+  handleZoomFacesFrames,
+  handleZoomFacesRelease,
+  handleZoomFacesSpeaking,
+  handleZoomFacesStatusRequest,
+  handleZoomFacesSubscribe,
+  handleZoomFacesUnsubscribe,
+} from "./zoomFacesRelay";
 import { roomMatchesRunningGame } from "./roomGameMatch";
 
 const bootError = gameServerBootSecretError({
@@ -109,6 +119,8 @@ const io = new Server(httpServer, {
     origin: CORS_ORIGINS,
     methods: ["GET", "POST"],
   },
+  // Zoom face JPEG relays can be ~100KB for a full stack; keep headroom.
+  maxHttpBufferSize: 2e6,
 });
 
 interface TournamentRoom {
@@ -1962,7 +1974,70 @@ io.on("connection", (socket) => {
     broadcastBlindsUp(tournamentId, room);
   });
 
+  socket.on(ClientEvents.ZOOM_FACES_CLAIM, () => {
+    const tournamentId =
+      (socket.data.tournamentId as string | undefined) ??
+      (socket.data.watchingTournamentId as string | undefined);
+    const room = tournamentId ? rooms.get(tournamentId) ?? null : null;
+    void handleZoomFacesClaim({
+      io,
+      redis,
+      socket,
+      userId: user.userId,
+      displayName: user.displayName,
+      room,
+    });
+  });
+
+  socket.on(ClientEvents.ZOOM_FACES_RELEASE, () => {
+    void handleZoomFacesRelease({
+      io,
+      redis,
+      socket,
+      userId: user.userId,
+    });
+  });
+
+  socket.on(ClientEvents.ZOOM_FACES_SUBSCRIBE, () => {
+    void handleZoomFacesSubscribe({ io, redis, socket });
+  });
+
+  socket.on(ClientEvents.ZOOM_FACES_UNSUBSCRIBE, () => {
+    void handleZoomFacesUnsubscribe({ io, redis, socket });
+  });
+
+  socket.on(ClientEvents.ZOOM_FACES_FRAMES, (data: unknown) => {
+    void handleZoomFacesFrames({
+      io,
+      redis,
+      socket,
+      userId: user.userId,
+      data,
+    });
+  });
+
+  socket.on(ClientEvents.ZOOM_FACES_SPEAKING, (data: unknown) => {
+    void handleZoomFacesSpeaking({
+      io,
+      redis,
+      socket,
+      userId: user.userId,
+      data,
+    });
+  });
+
+  socket.on(ClientEvents.ZOOM_FACES_STATUS_REQUEST, () => {
+    void handleZoomFacesStatusRequest({ redis, socket });
+  });
+
   socket.on("disconnect", () => {
+    void handleZoomFacesDisconnect({
+      io,
+      redis,
+      socket,
+      userId: user.userId,
+    });
+
     const tournamentId = socket.data.tournamentId as string | undefined;
     if (!tournamentId) return;
     const room = rooms.get(tournamentId);

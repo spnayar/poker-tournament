@@ -88,6 +88,8 @@ export default function TablePage() {
   const gameToken = session?.user?.gameToken;
 
   const socketRef = useRef<Socket | null>(null);
+  /** Live socket for Zoom faces shared-join relay (publisher → viewers). */
+  const [gameSocket, setGameSocket] = useState<Socket | null>(null);
   const handNumberRef = useRef(0);
   const gameFinishedRef = useRef(false);
   const viewerSeatIdRef = useRef<number | null>(null);
@@ -596,6 +598,7 @@ export default function TablePage() {
       });
       socketRef.current = socket;
     }
+    setGameSocket(socket);
 
     const onConnect = () => {
       setConnected(true);
@@ -903,6 +906,7 @@ export default function TablePage() {
     <ZoomMirrorProvider
       tournamentId={tournamentId}
       seats={tableState.seats}
+      socket={gameSocket}
       onSpeakingUserIds={setSpeakingUserIds}
     >
     <div

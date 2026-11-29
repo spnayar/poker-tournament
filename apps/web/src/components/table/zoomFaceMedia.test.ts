@@ -23,6 +23,26 @@ describe("findSdkMediaForName", () => {
       media?.closest(".gallery-video-container__video-frame")?.textContent
     ).toContain("Sanjay Nayar");
   });
+
+  it("falls back to document when media is portaled outside sdkRoot", () => {
+    const sdkRoot = document.createElement("div");
+    document.body.appendChild(sdkRoot);
+    const portal = document.createElement("div");
+    portal.innerHTML = `
+      <div class="gallery-video-container__video-frame">
+        <canvas width="320" height="180"></canvas>
+        <span class="video-avatar__avatar-name">Sanjay Nayar</span>
+      </div>
+    `;
+    document.body.appendChild(portal);
+    try {
+      const media = findSdkMediaForName(sdkRoot, "Sanjay Nayar");
+      expect(media).toBeInstanceOf(HTMLCanvasElement);
+    } finally {
+      portal.remove();
+      sdkRoot.remove();
+    }
+  });
 });
 
 describe("stripZoomChrome", () => {

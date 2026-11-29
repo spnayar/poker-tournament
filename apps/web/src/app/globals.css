@@ -291,6 +291,8 @@ body {
 
 /*
   Offscreen high-res Meeting SDK gallery — media source for blits.
+  Portaled to document.body (not inside .zoom-faces-column) so `contain: paint`
+  cannot trap position:fixed into a visible float panel (blank Sanjay tile).
   Keep opacity/position offscreen but NOT visibility:hidden (some browsers
   pause video decode when visibility is hidden).
 */
@@ -301,7 +303,7 @@ body {
   opacity: 0.01 !important;
   pointer-events: none !important;
   overflow: hidden !important;
-  z-index: 0 !important;
+  z-index: -1 !important;
   /* Do not use visibility:hidden — WebKit may stall canvas/video. */
 }
 
