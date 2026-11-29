@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   canDealNextHand,
+  dealPromptButtonLabel,
   dealPromptFooterHint,
   dealPromptToastTitle,
   isAwaitingNextHand,
@@ -33,7 +34,7 @@ describe("dealNextHand gates", () => {
     ).toBe(false);
   });
 
-  it("lets only the button seat deal when the dealer is available", () => {
+  it("lets the button seat deal when the dealer is available", () => {
     expect(
       canDealNextHand({
         awaitingNextHand: true,
@@ -44,18 +45,6 @@ describe("dealNextHand gates", () => {
         nextDealerUnavailable: false,
       })
     ).toBe(true);
-
-    // Host who is not the dealer must not get a second live Deal.
-    expect(
-      canDealNextHand({
-        awaitingNextHand: true,
-        awaitingFirstDeal: false,
-        mySeatId: 0,
-        nextDealerSeat: 2,
-        isHost: true,
-        nextDealerUnavailable: false,
-      })
-    ).toBe(false);
 
     expect(
       canDealNextHand({
@@ -69,7 +58,20 @@ describe("dealNextHand gates", () => {
     ).toBe(false);
   });
 
-  it("host overrides only when the next dealer is away or missing", () => {
+  it("lets the host deal even when another available player holds the button", () => {
+    expect(
+      canDealNextHand({
+        awaitingNextHand: true,
+        awaitingFirstDeal: false,
+        mySeatId: 0,
+        nextDealerSeat: 2,
+        isHost: true,
+        nextDealerUnavailable: false,
+      })
+    ).toBe(true);
+  });
+
+  it("host overrides when the next dealer is away or missing", () => {
     expect(
       canDealNextHand({
         awaitingNextHand: true,
@@ -182,6 +184,13 @@ describe("deal prompt copy", () => {
     expect(
       dealPromptFooterHint({ isViewerDealer: true, dealerName: "Alex" })
     ).toBe("Your button — deal when ready.");
+    expect(
+      dealPromptButtonLabel({
+        isViewerDealer: true,
+        dealerName: "Alex",
+        pending: false,
+      })
+    ).toBe("Deal");
   });
 
   it("names the real dealer when host deals for someone else", () => {
@@ -195,6 +204,13 @@ describe("deal prompt copy", () => {
     expect(
       dealPromptFooterHint({ isViewerDealer: false, dealerName: "Alex" })
     ).toBe("Alex has the button — you can Deal for them.");
+    expect(
+      dealPromptButtonLabel({
+        isViewerDealer: false,
+        dealerName: "Alex",
+        pending: false,
+      })
+    ).toBe("Deal for Alex");
   });
 
   it("keeps away wording in the toast when dealing for an away button", () => {
@@ -208,5 +224,15 @@ describe("deal prompt copy", () => {
     expect(
       dealPromptFooterHint({ isViewerDealer: false, dealerName: "Alex" })
     ).toBe("Alex has the button — you can Deal for them.");
+  });
+
+  it("shows Dealing… while pending", () => {
+    expect(
+      dealPromptButtonLabel({
+        isViewerDealer: false,
+        dealerName: "Alex",
+        pending: true,
+      })
+    ).toBe("Dealing…");
   });
 });

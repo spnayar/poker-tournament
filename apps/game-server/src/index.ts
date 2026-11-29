@@ -1628,13 +1628,11 @@ io.on("connection", (socket) => {
       (dealUserId != null && !room.playerSockets.has(dealUserId));
     const canDealAsButton =
       dealSeat === seatId && !nextDealerUnavailable;
-    // Host override only when the button seat cannot deal — never dual Deal.
-    const canDealAsHost = isHost && nextDealerUnavailable;
+    // Host may always deal (forgetful button, away/skipped, or missing).
+    const canDealAsHost = isHost;
     if (!canDealAsButton && !canDealAsHost) {
       socket.emit(ServerEvents.ERROR, {
-        message: nextDealerUnavailable
-          ? "Only the host can deal while the next dealer is away"
-          : "Only the next dealer can deal the next hand",
+        message: "Only the next dealer or the host can deal the next hand",
       });
       return;
     }
