@@ -38,6 +38,10 @@ import {
   isViewerNextDealer,
   shouldShowDealNextBar,
 } from "@/lib/dealNextHand";
+import {
+  shouldApplyTableState,
+  shouldClearHandResultOnTableState,
+} from "@/lib/tableStateSync";
 import { tableHeroAlignOffsets } from "@/lib/tableHeroAlign";
 import {
   ServerEvents,
@@ -320,15 +324,14 @@ export default function TablePage() {
     if (status !== "authenticated" || !gameToken) return;
 
     const handleTableState = (state: TableState) => {
-      if (
-        typeof state.syncSeq === "number" &&
-        state.syncSeq < syncSeqRef.current
-      ) {
-        return;
-      }
-      if (typeof state.syncSeq === "number") {
-        syncSeqRef.current = state.syncSeq;
-      }
+      const decision = shouldApplyTableState({
+        incomingSyncSeq: state.syncSeq,
+        localSyncSeq: syncSeqRef.current,
+        incomingHandNumber: state.handNumber,
+        localHandNumber: handNumberRef.current,
+      });
+      if (!decision.apply) return;
+      syncSeqRef.current = decision.nextLocalSyncSeq;
 
       const previousHand = handNumberRef.current;
       const handAdvanced = state.handNumber > previousHand;
@@ -340,9 +343,20 @@ export default function TablePage() {
       const joinedMidHand = previousHand === 0 && state.handNumber > 1;
       const isNewHand = handAdvanced && isActivePhase && !joinedMidHand;
 
-      if (isNewHand) {
+      // Always drop showdown/deal latch when the table leaves that hand —
+      // do not require isNewHand animation gates (joinedMidHand / phase).
+      if (
+        shouldClearHandResultOnTableState({
+          handAdvanced,
+          phase: state.phase,
+          currentActorSeat: state.currentActorSeat,
+        })
+      ) {
         setHandResult(null);
         setShowHandResult(false);
+      }
+
+      if (isNewHand) {
         setShownCards([]);
         setMyCards([]);
         setAnimateDeal(true);
@@ -358,6 +372,10 @@ export default function TablePage() {
         ).length;
         playNewHandSounds(Math.max(activePlayers, 2));
       } else if (handAdvanced && joinedMidHand) {
+        setShownCards([]);
+        setMyCards([]);
+        setDealNextPending(false);
+        setShowCardsPending(false);
         setAnimateDeal(false);
       } else if (state.handNumber === previousHand && previousHand > 0) {
         setAnimateDeal(false);
@@ -379,16 +397,6 @@ export default function TablePage() {
           handStorageKey(tournamentId),
           String(state.handNumber)
         );
-      }
-
-      const isActiveBetting =
-        state.currentActorSeat !== null &&
-        state.phase !== "hand-complete" &&
-        state.phase !== "showdown" &&
-        state.phase !== "waiting";
-      if (isActiveBetting) {
-        setHandResult(null);
-        setShowHandResult(false);
       }
 
       tableStateRef.current = state;
@@ -417,16 +425,10 @@ export default function TablePage() {
     const handleActionRequired = (legal: LegalActions) => {
       setLegalActions(legal);
       setActionPending(false);
-      // Never clear handResult on a stale ACTION_REQUIRED after hand-complete —
-      // that hid Deal next hand when away seats synced mid between-hands.
-      const phase = tableStateRef.current?.phase;
-      if (
-        phase !== "hand-complete" &&
-        phase !== "showdown" &&
-        phase !== "waiting"
-      ) {
-        setHandResult(null);
-      }
+      // Server only emits ACTION_REQUIRED in betting phases. Clear showdown
+      // latch so a missed TABLE_STATE cannot block sendAction forever.
+      setHandResult(null);
+      setShowHandResult(false);
     };
 
     const handleHandResult = (result: HandResult) => {
@@ -601,6 +603,8 @@ export default function TablePage() {
     setGameSocket(socket);
 
     const onConnect = () => {
+      // Game-server recycle resets room syncSeq; rebase so JOIN/resync apply.
+      syncSeqRef.current = 0;
       setConnected(true);
       syncTournamentConnection(socket!);
     };
@@ -652,9 +656,14 @@ export default function TablePage() {
   }, [tournamentId]);
 
   function sendAction(action: unknown) {
-    if (!socketRef.current || actionPending || handResult || gameFinished) return;
+    if (!socketRef.current || actionPending || gameFinished) return;
+    // legalActions means the server says it is our turn — do not let a
+    // latched showdown overlay block the bet/fold emit.
+    if (handResult && !legalActions) return;
     setActionPending(true);
     setLegalActions(null);
+    setHandResult(null);
+    setShowHandResult(false);
     socketRef.current.emit(ClientEvents.ACTION, action);
   }
 
