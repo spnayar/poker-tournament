@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   aggregateWinners,
   winnerDetail,
+  winnerDisplayCards,
   winnerHeadline,
 } from "./handResultDisplay";
 import type { HandResult, ShownHand } from "@poker/protocol";
@@ -59,7 +60,33 @@ describe("handResultDisplay", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]?.amount).toBe(1200);
     expect(rows[0]?.holeCards).toEqual(["Ah", "9d"]);
+    expect(rows[0]?.bestHand).toEqual(["Ah", "Ad", "9d", "9c", "Ks"]);
     expect(rows[0]?.handName).toBe("Flush, Ace High");
+  });
+
+  it("prefers ordered best-five cards over hole cards for the overlay", () => {
+    const [primary] = aggregateWinners(baseResult, shown);
+    expect(winnerDisplayCards(primary!)).toEqual([
+      "Ah",
+      "Ad",
+      "9d",
+      "9c",
+      "Ks",
+    ]);
+  });
+
+  it("falls back to hole cards when best-five is empty (fold-win reveal)", () => {
+    expect(
+      winnerDisplayCards({
+        seatId: 1,
+        displayName: "Blake",
+        avatarUrl: null,
+        amount: 450,
+        wonByFold: true,
+        holeCards: ["Qs", "Qd"],
+        bestHand: [],
+      })
+    ).toEqual(["Qs", "Qd"]);
   });
 
   it("names the winner and showdown hand without truncating suitless labels", () => {

@@ -38,6 +38,31 @@ describe("evaluateHand", () => {
     expect(result.cards).toEqual(["As", "Ks", "Qs", "Js", "Ts"]);
   });
 
+  it("groups pair / trips cards together in the best-five order", () => {
+    // Screenshot case: hole 5s/8c, board includes a five — pair of fives first.
+    const pair = evaluateHand(
+      0,
+      ["5s", "8c"],
+      ["5d", "2h", "9c", "Jc", "3d"]
+    );
+    expect(formatHandDescr(pair.hand.descr)).toBe("Pair, 5's");
+    expect(pair.cards).toEqual(["5s", "5d", "Jc", "9c", "8c"]);
+
+    const trips = evaluateHand(
+      1,
+      ["7h", "2c"],
+      ["7d", "7s", "As", "Kd", "3c"]
+    );
+    expect(trips.cards.slice(0, 3)).toEqual(["7h", "7d", "7s"]);
+
+    const twoPair = evaluateHand(
+      2,
+      ["Ah", "9d"],
+      ["Ad", "9c", "Ks", "2c", "3d"]
+    );
+    expect(twoPair.cards).toEqual(["Ah", "Ad", "9d", "9c", "Ks"]);
+  });
+
   it("exposes rank-only hand names for showdown copy", () => {
     const flush = evaluateHand(
       0,

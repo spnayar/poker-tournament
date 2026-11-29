@@ -66,3 +66,14 @@ export function winnerDetail(winner: AggregatedWinner): string {
   }
   return winner.handName ?? "Winning hand";
 }
+
+/**
+ * Cards to show on the win overlay: engine best-five (pairs/trips grouped)
+ * when present, otherwise revealed hole cards (fold-win show).
+ */
+export function winnerDisplayCards(winner: AggregatedWinner): string[] {
+  if (winner.bestHand && winner.bestHand.length > 0) {
+    return winner.bestHand;
+  }
+  return winner.holeCards ?? [];
+}
