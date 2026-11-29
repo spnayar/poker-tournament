@@ -5,10 +5,12 @@
  * Not linked from product chrome — open /dev/table-polish locally.
  */
 
-import { useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { PokerTable } from "@/components/table/PokerTable";
 import { ActionPanel } from "@/components/table/ActionPanel";
 import { ActionLogPanel } from "@/components/table/ActionLogPanel";
+import { DealNextHandBar } from "@/components/table/DealNextHandBar";
+import { tableHeroAlignOffsets } from "@/lib/tableHeroAlign";
 import type { LegalActions, SeatPublic, ShownHand } from "@poker/protocol";
 
 const ME = "hero-user";
@@ -65,8 +67,50 @@ const raiseLegal: LegalActions = {
 
 export default function TablePolishPreviewPage() {
   const [seatCount, setSeatCount] = useState(7);
+  const [footerMode, setFooterMode] = useState<"action" | "deal">("deal");
+  const tableAlignRef = useRef<HTMLDivElement>(null);
+  const footerContentRef = useRef<HTMLDivElement>(null);
+  const footerRef = useRef<HTMLDivElement>(null);
   const seats = useMemo(() => mockSeats(seatCount), [seatCount]);
   const shownCards: ShownHand[] = [];
+
+  useLayoutEffect(() => {
+    const table = tableAlignRef.current;
+    const content = footerContentRef.current;
+    const footer = footerRef.current;
+    if (!table || !content) return;
+
+    const sync = () => {
+      const t = table.getBoundingClientRect();
+      const c = content.getBoundingClientRect();
+      const padLeft = parseFloat(getComputedStyle(content).paddingLeft) || 0;
+      const padRight = parseFloat(getComputedStyle(content).paddingRight) || 0;
+      const { left, width, centerX } = tableHeroAlignOffsets({
+        tableLeft: t.left,
+        tableWidth: t.width,
+        contentLeft: c.left,
+        contentWidth: c.width,
+        padLeft,
+        padRight,
+      });
+      content.style.setProperty("--table-align-left", `${left}px`);
+      content.style.setProperty("--table-align-width", `${width}px`);
+      const center = `${centerX}px`;
+      content.style.setProperty("--table-center-x", center);
+      footer?.style.setProperty("--table-center-x", center);
+    };
+
+    sync();
+    const ro = new ResizeObserver(sync);
+    ro.observe(table);
+    ro.observe(content);
+    window.addEventListener("resize", sync);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", sync);
+    };
+  }, [footerMode, seatCount]);
+
   const [log] = useState(() => [
     {
       id: 1,
@@ -252,6 +296,19 @@ export default function TablePolishPreviewPage() {
             ))}
           </select>
         </label>
+        <label className="flex items-center gap-1">
+          Footer
+          <select
+            className="bg-slate-800 border border-slate-600 rounded px-1 py-0.5"
+            value={footerMode}
+            onChange={(e) =>
+              setFooterMode(e.target.value === "deal" ? "deal" : "action")
+            }
+          >
+            <option value="deal">Deal</option>
+            <option value="action">Action</option>
+          </select>
+        </label>
         <span className="text-slate-500 truncate">
           Dev-only mock — not a live table
         </span>
@@ -261,7 +318,10 @@ export default function TablePolishPreviewPage() {
         <div className="flex-1 flex flex-col min-w-0 min-h-0 overflow-visible">
           <div className="flex-1 flex flex-col lg:flex-row gap-2 sm:gap-3 items-stretch min-h-0 overflow-hidden">
             <div className="flex-[1.4] flex items-center justify-center min-w-0 min-h-0 overflow-visible max-lg:min-h-[52dvh] max-lg:flex-[1.7]">
-              <div className="relative w-full h-full max-w-3xl max-h-full pb-5 sm:pb-8 overflow-visible">
+              <div
+                ref={tableAlignRef}
+                className="relative w-full h-full max-w-3xl max-h-full pb-5 sm:pb-8 overflow-visible"
+              >
                 <PokerTable
                   seats={seats}
                   board={["Ah", "Kd", "7c"]}
@@ -291,16 +351,32 @@ export default function TablePolishPreviewPage() {
         </div>
       </div>
 
-      <div className="fixed bottom-0 inset-x-0 z-40 border-t border-slate-700/50 bg-slate-950/97 shadow-[0_-6px_20px_rgba(0,0,0,0.4)]">
-        <div className="max-w-7xl mx-auto px-2 py-1 safe-area-pb">
-          <ActionPanel
-            legal={raiseLegal}
-            onAction={() => undefined}
-            totalPot={450}
-            bigBlind={50}
-            actionDeadlineAt={Date.now() + 18000}
-            serverNow={Date.now()}
-          />
+      <div
+        ref={footerRef}
+        className="fixed bottom-0 inset-x-0 z-40 border-t border-slate-700/50 bg-slate-950/97 shadow-[0_-6px_20px_rgba(0,0,0,0.4)]"
+      >
+        <div
+          ref={footerContentRef}
+          className="max-w-7xl mx-auto px-2 py-1 safe-area-pb"
+        >
+          {footerMode === "deal" ? (
+            <DealNextHandBar
+              dealerName="You"
+              canDeal
+              pending={false}
+              onDeal={() => undefined}
+              isViewerDealer
+            />
+          ) : (
+            <ActionPanel
+              legal={raiseLegal}
+              onAction={() => undefined}
+              totalPot={450}
+              bigBlind={50}
+              actionDeadlineAt={Date.now() + 18000}
+              serverNow={Date.now()}
+            />
+          )}
         </div>
       </div>
     </div>
