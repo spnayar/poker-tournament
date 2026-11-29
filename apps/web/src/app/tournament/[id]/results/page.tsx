@@ -4,53 +4,22 @@ import { useSession } from "next-auth/react";
 import { useRouter, useParams, useSearchParams } from "next/navigation";
 import { useEffect, useState, useCallback, Suspense } from "react";
 import Link from "next/link";
-import { formatCents, getAvatarUrl, LEDGER_DISCLAIMER } from "@/lib/utils";
-import { BrandLockup } from "@/components/BrandMark";
 import type { NightLedgerEntry, SettleTransfer } from "@poker/protocol";
-import { normalizeGamePayouts } from "@poker/protocol";
-import { useTournamentGameWatch } from "@/hooks/useTournamentGameWatch";
-import { formatSessionLabel, formatSessionLabelShort } from "@/lib/labels";
-import {
-  formatSettleUpMethod,
-  SETTLE_UP_DISCLAIMER,
-  type SettleUpMethod,
-} from "@/lib/settleUp";
+import { BrandLockup } from "@/components/BrandMark";
 import { RecapEmailPreview } from "@/components/RecapEmailPreview";
-import {
-  hasNightHighlights,
-  NightHighlightsPanel,
-} from "@/components/NightHighlightsPanel";
+import { TournamentResultsBody } from "@/components/TournamentResultsBody";
+import { useTournamentGameWatch } from "@/hooks/useTournamentGameWatch";
 import type { NightRecapStats } from "@/lib/nightRecap";
 import {
   clearRecapPreviewHtml,
   readRecapPreviewHtml,
   storeRecapPreviewHtml,
 } from "@/lib/recapPreview";
-
-interface GameResult {
-  userId: string;
-  finishPosition: number;
-  payoutCents: number;
-  user: { displayName: string; avatarUrl: string | null };
-}
-
-interface TournamentPlayer {
-  userId: string;
-  user: {
-    displayName: string;
-    avatarUrl: string | null;
-    settleUpMethods?: SettleUpMethod[];
-  };
-}
-
-interface Game {
-  id: string;
-  gameNumber: number;
-  status: string;
-  prizePoolCents: number;
-  chopped?: boolean;
-  results: GameResult[];
-}
+import type { SettleUpMethod } from "@/lib/settleUp";
+import type {
+  TournamentResultsGame,
+  TournamentResultsPlayer,
+} from "@/lib/tournamentResults";
 
 interface Tournament {
   id: string;
@@ -58,54 +27,8 @@ interface Tournament {
   status: string;
   buyInCents: number;
   hostUserId: string;
-  players: TournamentPlayer[];
-  games: Game[];
-}
-
-interface GameStanding {
-  userId: string;
-  displayName: string;
-  avatarUrl: string | null;
-  finishPosition: number;
-  payoutCents: number;
-  netCents: number;
-}
-
-function buildGameStandings(
-  game: Game,
-  players: TournamentPlayer[],
-  buyInCents: number
-): GameStanding[] {
-  const rosterUserIds = players.map((p) => p.userId);
-  const normalized = normalizeGamePayouts(
-    game.prizePoolCents,
-    game.results.map((r) => ({
-      userId: r.userId,
-      finishPosition: r.finishPosition,
-      payoutCents: r.payoutCents,
-    })),
-    rosterUserIds
-  );
-  const payoutByUser = new Map(normalized.map((r) => [r.userId, r.payoutCents]));
-  const positionByUser = new Map(
-    game.results.map((r) => [r.userId, r.finishPosition])
-  );
-
-  return players
-    .map((p) => {
-      const payoutCents = payoutByUser.get(p.userId) ?? 0;
-      const finishPosition =
-        positionByUser.get(p.userId) ?? players.length;
-      return {
-        userId: p.userId,
-        displayName: p.user.displayName,
-        avatarUrl: p.user.avatarUrl,
-        finishPosition,
-        payoutCents,
-        netCents: payoutCents - buyInCents,
-      };
-    })
-    .sort((a, b) => a.finishPosition - b.finishPosition);
+  players: TournamentResultsPlayer[];
+  games: TournamentResultsGame[];
 }
 
 function ResultsContent() {
@@ -217,190 +140,29 @@ function ResultsContent() {
   }
 
   const isHost = session?.user?.id === tournament.hostUserId;
-  const finishedGames = tournament.games.filter((g) => g.status === "FINISHED");
+  const isClosed = tournament.status === "FINISHED";
   const focusGameNumber = justFinishedGame
     ? parseInt(justFinishedGame, 10)
     : null;
-  const latestGame = Number.isFinite(focusGameNumber)
-    ? finishedGames.find((g) => g.gameNumber === focusGameNumber) ??
-      finishedGames[0]
-    : finishedGames[0];
-  const isClosed = tournament.status === "FINISHED";
-  const gamesForStandings =
-    finishedGames.length > 0
-      ? finishedGames
-      : latestGame
-        ? [latestGame]
-        : [];
 
   return (
     <div className="min-h-screen p-6 max-w-lg mx-auto">
       <div className="flex justify-center mb-6">
         <BrandLockup />
       </div>
-      <h1 className="text-3xl font-bold text-center mb-2">
-        {isClosed
-          ? "Game Night Complete"
-          : latestGame
-            ? `${formatSessionLabel(latestGame.gameNumber)} Complete`
-            : "Tournament Complete"}
-      </h1>
-      <p className="text-center text-slate-400 mb-1">{tournament.name}</p>
-      <p className="text-center text-amber-400/80 text-xs mb-8">
-        {LEDGER_DISCLAIMER}
-      </p>
 
-      {gamesForStandings.map((game) => {
-        const gameStandings =
-          tournament.players.length > 0
-            ? buildGameStandings(
-                game,
-                tournament.players,
-                tournament.buyInCents
-              )
-            : [];
-        if (gameStandings.length === 0) return null;
-        const focused =
-          latestGame != null && game.gameNumber === latestGame.gameNumber;
-        return (
-          <div
-            key={game.id}
-            id={`tournament-${game.gameNumber}`}
-            className={`bg-slate-900 rounded-xl p-4 border mb-6 ${
-              focused
-                ? "border-amber-500/35"
-                : "border-slate-800"
-            }`}
-          >
-            <h2 className="text-sm font-semibold text-slate-400 mb-3">
-              {formatSessionLabelShort(game.gameNumber)}
-              {game.chopped ? " chopped" : ""} — all players
-            </h2>
-            <p className="text-xs text-slate-500 mb-3">
-              {formatCents(tournament.buyInCents)} buy-in · net first, payout
-              labeled
-              {game.chopped ? " · no sole winner" : ""}
-            </p>
-            <div className="space-y-2">
-              {gameStandings.map((r) => {
-                const chopped = Boolean(game.chopped);
-                const highlightWinner = !chopped && r.finishPosition === 1;
-                return (
-                  <div
-                    key={r.userId}
-                    className={`flex items-center gap-3 p-3 rounded-lg border ${
-                      highlightWinner
-                        ? "bg-amber-500/10 border-amber-500/30"
-                        : "bg-slate-900 border-slate-800"
-                    }`}
-                  >
-                    <span className="text-lg font-bold text-slate-500 w-8">
-                      {chopped ? "·" : `#${r.finishPosition}`}
-                    </span>
-                    <img
-                      src={getAvatarUrl(r.displayName, r.avatarUrl)}
-                      alt=""
-                      className="w-10 h-10 rounded-full"
-                    />
-                    <div className="flex-1 min-w-0">
-                      <p className="font-semibold truncate">{r.displayName}</p>
-                      <p className="text-xs text-slate-500">
-                        {chopped ? "Chop share" : "Payout"}{" "}
-                        {formatCents(r.payoutCents)}
-                      </p>
-                    </div>
-                    <p
-                      className={`font-mono font-semibold shrink-0 ${
-                        r.netCents >= 0 ? "text-emerald-400" : "text-red-400"
-                      }`}
-                    >
-                      {r.netCents >= 0 ? "+" : ""}
-                      {formatCents(r.netCents)}
-                    </p>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        );
-      })}
-
-      {ledger.length > 0 && (
-        <div className="bg-slate-900 rounded-xl p-4 border border-slate-800 mb-6">
-          <h2 className="text-sm font-semibold text-slate-400 mb-3">
-            Night settlement
-          </h2>
-          <p className="text-xs text-slate-500 mb-3">
-            Net ledger across all {finishedGames.length} game
-            {finishedGames.length === 1 ? "" : "s"} (
-            {formatCents(tournament.buyInCents)} buy-in each).{" "}
-            {SETTLE_UP_DISCLAIMER}
-          </p>
-          <div className="space-y-2">
-            {ledger.map((row) => {
-              const methods = settleUpByUserId[row.userId] ?? [];
-              return (
-                <div
-                  key={row.userId}
-                  className="py-2 border-b border-slate-800 last:border-0"
-                >
-                  <div className="flex justify-between items-center">
-                    <div>
-                      <p className="font-medium">{row.displayName}</p>
-                      <p className="text-xs text-slate-500">
-                        Paid {formatCents(row.totalBuyInCents)} · Won{" "}
-                        {formatCents(row.totalPayoutCents)}
-                      </p>
-                    </div>
-                    <p
-                      className={`font-mono font-semibold ${
-                        row.netCents >= 0 ? "text-emerald-400" : "text-red-400"
-                      }`}
-                    >
-                      {row.netCents >= 0 ? "+" : ""}
-                      {formatCents(row.netCents)}
-                    </p>
-                  </div>
-                  {row.netCents > 0 && (
-                    <p className="text-xs text-amber-400/90 mt-1">
-                      {methods.length > 0
-                        ? `How to pay ${row.displayName}: ${methods.map(formatSettleUpMethod).join(" · ")}`
-                        : `${row.displayName} hasn't set a settle-up method yet`}
-                    </p>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-          {settleTransfers.length > 0 && (
-            <div className="mt-4 pt-3 border-t border-slate-800">
-              <h3 className="text-xs font-semibold text-slate-500 mb-2">
-                Suggested pay-outs
-              </h3>
-              <ul className="space-y-1 text-sm text-slate-300">
-                {settleTransfers.map((t) => (
-                  <li key={`${t.fromUserId}-${t.toUserId}-${t.amountCents}`}>
-                    <span className="font-medium text-slate-100">
-                      {t.fromDisplayName}
-                    </span>{" "}
-                    →{" "}
-                    <span className="font-medium text-slate-100">
-                      {t.toDisplayName}
-                    </span>{" "}
-                    <span className="font-mono text-amber-400">
-                      {formatCents(t.amountCents)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </div>
-      )}
-
-      {hasNightHighlights(nightHighlights) && nightHighlights && (
-        <NightHighlightsPanel stats={nightHighlights} />
-      )}
+      <TournamentResultsBody
+        name={tournament.name}
+        status={tournament.status}
+        buyInCents={tournament.buyInCents}
+        players={tournament.players}
+        games={tournament.games}
+        focusGameNumber={focusGameNumber}
+        ledger={ledger}
+        settleTransfers={settleTransfers}
+        settleUpByUserId={settleUpByUserId}
+        nightHighlights={nightHighlights}
+      />
 
       {!isClosed && isHost && (
         <div className="flex flex-col gap-3 mb-4">
