@@ -1030,6 +1030,15 @@ export default function TablePage() {
                     tableState.actionTimerPausedRemainingMs ?? null
                   }
                   speakingUserIds={speakingUserIds}
+                  winningSeatIds={
+                    showHandResult && handResult
+                      ? [
+                          ...new Set(
+                            handResult.winners.map((w) => w.seatId)
+                          ),
+                        ]
+                      : []
+                  }
                   onSkipPlayer={skipPlayer}
                   onUnskipPlayer={unskipPlayer}
                 />

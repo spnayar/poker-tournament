@@ -7,61 +7,22 @@ import {
   getSeatPositionForViewer,
   getViewerSortedSeatIndex,
 } from "./tableLayout";
+import {
+  aggregateWinners,
+  winnerDetail,
+  winnerHeadline,
+} from "./handResultDisplay";
 import { getAvatarUrl } from "@/lib/utils";
 import type { HandResult, SeatPublic, ShownHand } from "@poker/protocol";
 
-/** How long the winner modal stays fully visible before fading. */
-const WINNER_HOLD_MS = 2800;
-/** Fade-out duration. */
-const WINNER_FADE_MS = 700;
+/** Chip fly duration before the burst clears (overlay stays longer). */
+const CHIP_BURST_MS = 2200;
+/** Soft entrance for the winner panel. */
+const WINNER_ENTER_MS = 350;
 
 interface HandResultOverlayProps {
   result: HandResult;
   shownCards: ShownHand[];
-}
-
-interface AggregatedWinner {
-  seatId: number;
-  displayName: string;
-  avatarUrl: string | null;
-  amount: number;
-  handName?: string;
-  wonByFold?: boolean;
-  bestHand?: string[];
-  holeCards?: string[];
-}
-
-function aggregateWinners(
-  result: HandResult,
-  shownCards: ShownHand[]
-): AggregatedWinner[] {
-  const map = new Map<number, AggregatedWinner>();
-
-  for (const w of result.winners) {
-    const shown = shownCards.find((s) => s.seatId === w.seatId);
-    const bestHand = shown?.bestHand;
-    const holeCards = shown?.holeCards;
-    const existing = map.get(w.seatId);
-    if (existing) {
-      existing.amount += w.amount;
-      if (w.handName) existing.handName = w.handName;
-      if (bestHand) existing.bestHand = bestHand;
-      if (holeCards) existing.holeCards = holeCards;
-    } else {
-      map.set(w.seatId, {
-        seatId: w.seatId,
-        displayName: w.displayName,
-        avatarUrl: w.avatarUrl,
-        amount: w.amount,
-        handName: w.handName,
-        wonByFold: w.wonByFold,
-        bestHand,
-        holeCards,
-      });
-    }
-  }
-
-  return [...map.values()].sort((a, b) => b.amount - a.amount);
 }
 
 function ChipBurst({
@@ -125,7 +86,7 @@ export function HandWinnerChipBurst({
       : { x: 50, y: 50 };
 
   useEffect(() => {
-    const t = setTimeout(() => setPhase("done"), 2200);
+    const t = setTimeout(() => setPhase("done"), CHIP_BURST_MS);
     return () => clearTimeout(t);
   }, [result]);
 
@@ -145,7 +106,11 @@ export function HandWinnerChipBurst({
   );
 }
 
-/** Centered winner modal over the table; holds briefly then fades away. */
+/**
+ * Centered winner panel over the table. Stays up for the whole between-hands
+ * window (parent unmounts on Deal / next hand) so the room can read who won
+ * and what they showed.
+ */
 export function HandResultOverlay({
   result,
   shownCards,
@@ -155,90 +120,108 @@ export function HandResultOverlay({
     [result, shownCards]
   );
   const primary = winners[0];
-  const [visible, setVisible] = useState(true);
-
-  useEffect(() => {
-    setVisible(true);
-    const t = setTimeout(() => setVisible(false), WINNER_HOLD_MS);
-    return () => clearTimeout(t);
-  }, [result]);
 
   if (!primary) return null;
 
-  const overlayCards = primary.wonByFold
-    ? primary.holeCards ?? []
-    : primary.bestHand ?? [];
-  const subtitle = primary.wonByFold
-    ? overlayCards.length > 0
-      ? "Showed after everyone folded"
-      : "Everyone else folded"
-    : primary.handName ?? "Winner";
+  const holeCards = primary.holeCards ?? [];
+  const multi = winners.length > 1;
+  const detail = winnerDetail(primary);
 
   return (
     <AnimatePresence>
-      {visible ? (
-        <motion.div
-          key={`winner-${result.handNumber ?? primary.seatId}-${primary.amount}`}
-          className="pointer-events-none absolute inset-0 z-40 flex items-center justify-center p-3"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: WINNER_FADE_MS / 1000, ease: "easeOut" }}
-        >
-          <div className="table-chrome table-chrome-amber w-full max-w-sm rounded-lg px-4 py-3 shadow-[0_12px_40px_rgba(0,0,0,0.55)]">
-            <p className="text-amber-400 text-[11px] font-semibold tracking-wide mb-2 text-center">
-              {winners.length > 1 ? "Pot winners" : "Hand winner"}
-            </p>
+      <motion.div
+        key={`winner-${result.handNumber ?? primary.seatId}-${primary.amount}`}
+        className="pointer-events-none absolute inset-0 z-40 flex items-center justify-center p-2 sm:p-3"
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={{ opacity: 0, y: 6 }}
+        transition={{ duration: WINNER_ENTER_MS / 1000, ease: "easeOut" }}
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+      >
+        <div className="table-chrome table-chrome-amber w-full max-w-[17.5rem] sm:max-w-sm rounded-lg px-3 py-2.5 sm:px-4 sm:py-3 shadow-[0_12px_40px_rgba(0,0,0,0.55)]">
+          <div className="flex items-start gap-2.5 sm:gap-3">
+            <img
+              src={getAvatarUrl(primary.displayName, primary.avatarUrl)}
+              alt=""
+              className="w-11 h-11 sm:w-12 sm:h-12 rounded-full border-2 border-amber-400 shadow-md shrink-0"
+            />
 
-            <div className="flex items-center gap-3">
-              <img
-                src={getAvatarUrl(primary.displayName, primary.avatarUrl)}
-                alt=""
-                className="w-12 h-12 rounded-full border-2 border-amber-400 shadow-md shrink-0"
-              />
-
-              <div className="flex-1 min-w-0 text-left">
-                <h2 className="text-base sm:text-lg font-bold text-white truncate">
-                  {primary.displayName}
-                </h2>
-                <p className="text-emerald-400 text-sm sm:text-base font-semibold font-mono tabular-nums">
-                  +{primary.amount.toLocaleString()} chips
-                </p>
-                <p className="text-slate-300 text-xs sm:text-sm truncate">
-                  {subtitle}
-                </p>
-              </div>
-
-              {overlayCards.length > 0 && (
-                  <div className="shrink-0 flex gap-0.5 scale-75 origin-right">
-                    {overlayCards.slice(0, primary.wonByFold ? 2 : 5).map((card, i) => (
-                      <PlayingCard
-                        key={`${card}-${i}`}
-                        card={card}
-                        delay={0}
-                        animateDeal={false}
-                      />
-                    ))}
-                  </div>
-                )}
+            <div className="flex-1 min-w-0 text-left">
+              <h2 className="text-base sm:text-lg font-bold text-slate-50 leading-tight">
+                {winnerHeadline(primary, multi)}
+              </h2>
+              <p className="text-amber-300 text-sm sm:text-base font-semibold font-mono tabular-nums mt-0.5">
+                +{primary.amount.toLocaleString()} chips
+              </p>
+              <p
+                className={`text-sm sm:text-[0.95rem] leading-snug mt-1 ${
+                  primary.wonByFold && holeCards.length === 0
+                    ? "text-slate-300"
+                    : "text-emerald-300 font-medium"
+                }`}
+              >
+                {detail}
+              </p>
             </div>
+          </div>
 
-            {winners.length > 1 && (
-              <div className="border-t border-slate-700/80 pt-2 mt-2 space-y-0.5">
-                {winners.slice(1).map((w) => (
-                  <p
-                    key={w.seatId}
-                    className="text-xs text-slate-400 text-center"
-                  >
-                    {w.displayName}: +{w.amount.toLocaleString()}
-                    {w.handName ? ` · ${w.handName}` : ""}
-                  </p>
+          {holeCards.length > 0 ? (
+            <div className="mt-2.5 flex justify-center">
+              <div className="flex gap-1.5 sm:gap-2">
+                {holeCards.slice(0, 2).map((card, i) => (
+                  <PlayingCard
+                    key={`${card}-${i}`}
+                    card={card}
+                    delay={0}
+                    animateDeal={false}
+                  />
                 ))}
               </div>
-            )}
-          </div>
-        </motion.div>
-      ) : null}
+            </div>
+          ) : null}
+
+          {multi ? (
+            <div className="border-t border-slate-700/80 pt-2 mt-2.5 space-y-1">
+              {winners.slice(1).map((w) => {
+                const otherHoles = w.holeCards?.slice(0, 2) ?? [];
+                return (
+                  <div
+                    key={w.seatId}
+                    className="flex items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="text-slate-200 font-medium truncate">
+                        {w.displayName}
+                        <span className="text-amber-300/90 font-mono tabular-nums">
+                          {" "}
+                          +{w.amount.toLocaleString()}
+                        </span>
+                      </p>
+                      <p className="text-slate-400 truncate">
+                        {winnerDetail(w)}
+                      </p>
+                    </div>
+                    {otherHoles.length > 0 ? (
+                      <div className="shrink-0 flex gap-0.5 scale-[0.55] origin-right">
+                        {otherHoles.map((card, i) => (
+                          <PlayingCard
+                            key={`${w.seatId}-${card}-${i}`}
+                            card={card}
+                            delay={0}
+                            animateDeal={false}
+                          />
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+          ) : null}
+        </div>
+      </motion.div>
     </AnimatePresence>
   );
 }
