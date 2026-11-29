@@ -3,9 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { motion } from "framer-motion";
-import {
-  PlayingCard,
-} from "./PlayingCard";
+import { MiniCardBack, PlayingCard } from "./PlayingCard";
 import {
   getBoardRevealSchedule,
   getBoardRevealTotalMs,
@@ -193,26 +191,19 @@ export function PlayerSeat({
       </div>
     );
 
-  // Mid-hand opponent indicator: small backs sit left of the avatar so the face
-  // stays fully visible and action labels above the pod stay readable. Prior
-  // tuck-under + z-index still overlapped the face; Framer rotateY deal motion
-  // could also composite above the img. No deal anim here.
+  // Mid-hand opponent indicator: true mini backs left of the avatar (not a
+  // scaled PlayingCard — scale + Framer rotateY still covered the face). Clear
+  // of the circle so avatarUrl stays the seat face; still face-down only.
   const tuckedOpponentCards =
     opponentHoles === "tucked-backs" && cardsToShow.length > 0 ? (
       <div
-        className="pointer-events-none absolute right-full top-1/2 z-0 mr-0.5 flex -translate-y-1/2 -rotate-6 gap-px scale-[0.26] origin-right"
+        className="pointer-events-none absolute right-full top-1/2 z-0 mr-2 flex -translate-y-1/2 -rotate-[8deg] gap-px"
         aria-hidden
         data-seat-cards="live"
         data-seat-cards-placement="beside-avatar"
       >
-        {cardsToShow.map((card, i) => (
-          <PlayingCard
-            key={i}
-            card={card}
-            faceDown
-            delay={0}
-            animateDeal={false}
-          />
+        {cardsToShow.map((_, i) => (
+          <MiniCardBack key={i} className={i === 1 ? "-ml-0.5" : undefined} />
         ))}
       </div>
     ) : null;

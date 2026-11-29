@@ -43,6 +43,16 @@ function CardBack({ className = "" }: { className?: string }) {
   );
 }
 
+/** Compact face-down back for mid-hand opponent seats — true small size, no scale transform. */
+export function MiniCardBack({ className = "" }: { className?: string }) {
+  return (
+    <div
+      className={`w-3 h-4 sm:w-3.5 sm:h-[1.15rem] rounded-[2px] bg-gradient-to-br from-emerald-800 via-slate-800 to-slate-950 border border-emerald-600/70 shadow-sm ${className}`}
+      aria-hidden
+    />
+  );
+}
+
 function CardFace({
   card,
   className = "",
