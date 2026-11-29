@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { needsProfileSetup } from "./profileSetup";
+import { needsProfileSetup, needsSettleUpPrompt } from "./profileSetup";
 
 describe("needsProfileSetup", () => {
   it("is incomplete until name is confirmed and an avatar is picked", () => {
@@ -22,6 +22,28 @@ describe("needsProfileSetup", () => {
       needsProfileSetup({
         displayNameSet: true,
         avatarUrl: "https://example.com/a.png",
+      })
+    ).toBe(false);
+  });
+});
+
+describe("needsSettleUpPrompt", () => {
+  it("is true until at least one settle-up method is saved", () => {
+    expect(needsSettleUpPrompt({ displayNameSet: true, avatarUrl: "x" })).toBe(
+      true
+    );
+    expect(
+      needsSettleUpPrompt({
+        displayNameSet: true,
+        avatarUrl: "x",
+        settleUpMethods: [],
+      })
+    ).toBe(true);
+    expect(
+      needsSettleUpPrompt({
+        displayNameSet: true,
+        avatarUrl: "x",
+        settleUpMethods: [{ provider: "VENMO", contact: "@a" }],
       })
     ).toBe(false);
   });

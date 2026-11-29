@@ -30,7 +30,9 @@ import {
 } from "@poker/protocol";
 import {
   needsProfileSetup,
+  needsSettleUpPrompt,
   PROFILE_PROMPT_DISMISS_KEY,
+  PROFILE_WELCOME_REDIRECT_KEY,
 } from "@/lib/profileSetup";
 import {
   isLiveGameNight,
@@ -67,6 +69,7 @@ interface DashboardUser {
   displayName: string;
   displayNameSet: boolean;
   avatarUrl: string | null;
+  settleUpMethods?: unknown[] | null;
 }
 
 export default function DashboardPage() {
@@ -133,12 +136,26 @@ export default function DashboardPage() {
               displayName: data.user.displayName,
               displayNameSet: data.user.displayNameSet !== false,
               avatarUrl: data.user.avatarUrl ?? null,
+              settleUpMethods: data.user.settleUpMethods ?? [],
             });
           }
         })
         .finally(() => setNightsReady(true));
     }
   }, [status]);
+
+  // First login (name/avatar not set): send them to profile setup once.
+  useEffect(() => {
+    if (!dashboardUser || profilePromptDismissed) return;
+    if (!needsProfileSetup(dashboardUser)) return;
+    try {
+      if (sessionStorage.getItem(PROFILE_WELCOME_REDIRECT_KEY) === "1") return;
+      sessionStorage.setItem(PROFILE_WELCOME_REDIRECT_KEY, "1");
+    } catch {
+      return;
+    }
+    router.replace("/profile?welcome=1");
+  }, [dashboardUser, profilePromptDismissed, router]);
 
   async function createTournament() {
     const payoutValues = payoutValuesForPaidPlaces(form);
@@ -307,7 +324,8 @@ export default function DashboardPage() {
       </header>
 
       {dashboardUser &&
-        needsProfileSetup(dashboardUser) &&
+        (needsProfileSetup(dashboardUser) ||
+          needsSettleUpPrompt(dashboardUser)) &&
         !profilePromptDismissed && (
           <div className="mb-6 rounded-xl border border-amber-500/30 bg-slate-900 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
@@ -315,13 +333,13 @@ export default function DashboardPage() {
                 Finish your profile
               </p>
               <p className="text-xs text-slate-400 mt-0.5">
-                Set a display name and avatar so friends recognize you at the
-                table.
+                Set your username, avatar, and any settle-up payout links
+                (Venmo, PayPal, Cash App) so friends know how to pay you.
               </p>
             </div>
             <div className="flex items-center gap-2 shrink-0">
               <Link
-                href="/profile"
+                href="/profile?welcome=1"
                 className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-sm font-medium"
               >
                 Set up
