@@ -177,6 +177,11 @@ export const TableStateSchema = z.object({
   actionLog: z.array(ActionLogEntrySchema),
   /** Epoch ms when the current actor's turn times out (server-owned). */
   actionDeadlineAt: z.number().int().nullable().optional(),
+  /**
+   * Server wall-clock epoch ms when this snapshot was stamped.
+   * Clients use it to offset local Date.now() so countdowns match across skew.
+   */
+  serverNow: z.number().int().optional(),
   /** Configured action timer length in seconds; 0 = off for this session. */
   actionTimerSeconds: z.number().int().nonnegative().optional(),
   /** Host paused the action timer; countdown frozen. */

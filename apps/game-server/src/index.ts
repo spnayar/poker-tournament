@@ -277,6 +277,7 @@ function publicTableState(room: TournamentRoom): TableState {
   return {
     ...state,
     actionDeadlineAt: room.actionDeadlineAt,
+    serverNow: Date.now(),
     actionTimerSeconds: room.actionTimerSeconds,
     actionTimerPaused: room.actionTimerPaused,
     actionTimerPausedRemainingMs: room.actionTimerPausedRemainingMs,

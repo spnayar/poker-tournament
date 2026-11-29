@@ -1,12 +1,18 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ACTION_TIMER_NUDGE_SECONDS } from "@poker/protocol";
+import {
+  ACTION_TIMER_NUDGE_SECONDS,
+  actionTimerRemainingSeconds,
+} from "@poker/protocol";
+import { useServerSyncedNow } from "@/hooks/useServerSyncedNow";
 import { getSoundEnabled, playActionNudgeSound } from "@/lib/sounds";
 
 interface ActionTimerNudgeProps {
   /** Deadline for the local acting player; null when not their turn / no timer. */
   actionDeadlineAt: number | null;
+  /** Server wall-clock from TABLE_STATE; corrects client clock skew. */
+  serverNow?: number | null;
   soundEnabled: boolean;
 }
 
@@ -16,26 +22,24 @@ interface ActionTimerNudgeProps {
  */
 export function ActionTimerNudge({
   actionDeadlineAt,
+  serverNow = null,
   soundEnabled,
 }: ActionTimerNudgeProps) {
-  const [nowMs, setNowMs] = useState(() => Date.now());
   const [visible, setVisible] = useState(false);
   const nudgedThisTurn = useRef(false);
+  const syncedNowMs = useServerSyncedNow(serverNow, !!actionDeadlineAt);
 
   useEffect(() => {
     if (!actionDeadlineAt) {
       nudgedThisTurn.current = false;
       setVisible(false);
-      return;
     }
-    setNowMs(Date.now());
-    const id = setInterval(() => setNowMs(Date.now()), 250);
-    return () => clearInterval(id);
   }, [actionDeadlineAt]);
 
-  const actionSecondsLeft = actionDeadlineAt
-    ? Math.max(0, Math.ceil((actionDeadlineAt - nowMs) / 1000))
-    : null;
+  const actionSecondsLeft = actionTimerRemainingSeconds({
+    deadlineAt: actionDeadlineAt,
+    nowMs: syncedNowMs,
+  });
 
   useEffect(() => {
     if (actionSecondsLeft === null) {

@@ -931,6 +931,7 @@ export default function TablePage() {
               actionTimerPausedRemainingMs={
                 tableState.actionTimerPausedRemainingMs ?? null
               }
+              serverNow={tableState.serverNow ?? null}
               onPause={pauseActionTimer}
               onResume={resumeActionTimer}
               onReset={resetActionTimer}
@@ -962,6 +963,7 @@ export default function TablePage() {
                   onVisibleBoardChange={handleVisibleBoardChange}
                   isHost={Boolean(isHost)}
                   actionDeadlineAt={tableState.actionDeadlineAt ?? null}
+                  serverNow={tableState.serverNow ?? null}
                   actionTimerPaused={tableState.actionTimerPaused === true}
                   actionTimerPausedRemainingMs={
                     tableState.actionTimerPausedRemainingMs ?? null
@@ -1088,6 +1090,7 @@ export default function TablePage() {
                     ? (tableState.actionDeadlineAt ?? null)
                     : null
                 }
+                serverNow={tableState.serverNow ?? null}
               />
             )}
           </div>
@@ -1100,6 +1103,7 @@ export default function TablePage() {
       !tableState.actionTimerPaused ? (
         <ActionTimerNudge
           actionDeadlineAt={tableState.actionDeadlineAt ?? null}
+          serverNow={tableState.serverNow ?? null}
           soundEnabled={soundEnabled}
         />
       ) : null}
