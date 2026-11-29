@@ -48,7 +48,7 @@ describe("decideJoinNight", () => {
     ).toEqual({ ok: true, alreadyJoined: true, destination: "table" });
   });
 
-  it("blocks new players while a game is running", () => {
+  it("lets new players sit mid-tournament (no chips until next tourney)", () => {
     expect(
       decideJoinNight({
         status: "RUNNING",
@@ -56,7 +56,7 @@ describe("decideJoinNight", () => {
         alreadyJoined: false,
         isFull: false,
       })
-    ).toMatchObject({ ok: false, status: 400 });
+    ).toEqual({ ok: true, alreadyJoined: false, destination: "table" });
   });
 
   it("lets new players join the table before host locks seating", () => {

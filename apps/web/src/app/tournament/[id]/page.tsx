@@ -83,6 +83,7 @@ export default function TournamentLobbyPage() {
   const [copied, setCopied] = useState(false);
   const [nameDraft, setNameDraft] = useState("");
   const [savingSettings, setSavingSettings] = useState(false);
+  const [removingUserId, setRemovingUserId] = useState<string | null>(null);
 
   const waitingForNextGame =
     status === "authenticated" &&
@@ -224,6 +225,37 @@ export default function TournamentLobbyPage() {
       const data = await res.json();
       alert(data.error || "Could not delete game night");
     }
+  }
+
+  async function removePlayer(userId: string, displayName: string) {
+    if (
+      !confirm(
+        `Remove ${displayName} from this game night? Payouts will adjust for the new headcount.`
+      )
+    ) {
+      return;
+    }
+    setRemovingUserId(userId);
+    const res = await fetch(`/api/tournaments/${id}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "removePlayer", userId }),
+    });
+    const data = await res.json().catch(() => ({}));
+    setRemovingUserId(null);
+    if (!res.ok) {
+      alert(
+        typeof data.error === "string" ? data.error : "Could not remove player"
+      );
+      return;
+    }
+    if (Array.isArray(data.payoutPercents)) {
+      setPayoutPercents(data.payoutPercents);
+    }
+    if (Array.isArray(data.payouts)) {
+      setPayouts(data.payouts);
+    }
+    await load();
   }
 
   async function saveSettings(patch: {
@@ -521,24 +553,43 @@ export default function TournamentLobbyPage() {
         Players ({tournament.players.length}/{tournament.maxPlayers})
       </h2>
       <div className="space-y-2 mb-6">
-        {tournament.players.map((p) => (
-          <div
-            key={p.userId}
-            className="flex items-center gap-3 bg-slate-900 rounded-lg p-3 border border-slate-800"
-          >
-            <img
-              src={getAvatarUrl(p.user.displayName, p.user.avatarUrl)}
-              alt=""
-              className="w-10 h-10 rounded-full"
-            />
-            <span className="font-medium">{p.user.displayName}</span>
-            {p.userId === tournament.hostUserId && (
-              <span className="text-xs bg-amber-500/20 text-amber-400 px-2 py-0.5 rounded-full">
-                Host
+        {tournament.players.map((p) => {
+          const canRemove =
+            isHost &&
+            p.userId !== tournament.hostUserId &&
+            tournament.status !== "FINISHED";
+          return (
+            <div
+              key={p.userId}
+              className="flex items-center gap-3 bg-slate-900 rounded-lg p-3 border border-slate-800"
+            >
+              <img
+                src={getAvatarUrl(p.user.displayName, p.user.avatarUrl)}
+                alt=""
+                className="w-10 h-10 rounded-full"
+              />
+              <span className="font-medium flex-1 min-w-0 truncate">
+                {p.user.displayName}
               </span>
-            )}
-          </div>
-        ))}
+              {p.userId === tournament.hostUserId && (
+                <span className="text-xs bg-amber-500/20 text-amber-400 px-2 py-0.5 rounded-full shrink-0">
+                  Host
+                </span>
+              )}
+              {canRemove && (
+                <button
+                  type="button"
+                  onClick={() => removePlayer(p.userId, p.user.displayName)}
+                  disabled={removingUserId === p.userId || actionLoading}
+                  className="text-xs text-red-400 hover:text-red-300 px-2 py-1 rounded-md hover:bg-red-950/40 disabled:opacity-50 shrink-0"
+                  title="Remove before the next tournament starts"
+                >
+                  {removingUserId === p.userId ? "…" : "Remove"}
+                </button>
+              )}
+            </div>
+          );
+        })}
       </div>
 
       {payouts.length > 0 && (

@@ -3,7 +3,6 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma, recomputeUserStats } from "@poker/db";
 import {
-  computePayoutsFromPercents,
   computeNightLedger,
   computeSettleTransfers,
   normalizeGamePayouts,
@@ -20,6 +19,10 @@ import {
   nightSettingsEditability,
   normalizeNightName,
 } from "@/lib/tournament";
+import {
+  adjustPayoutsForHeadcount,
+  payoutPercentsChanged,
+} from "@/lib/rosterPayouts";
 
 export async function GET(
   _req: Request,
@@ -75,17 +78,15 @@ export async function GET(
   }
 
   const runningGame = tournament.games.find((g) => g.status === "RUNNING") ?? null;
-  const payoutPercents = tournament.payoutPercents as number[];
   const playerCount = tournament.players.length;
-
+  // Before the next tournament starts (lobby or between games): show adjusted payouts.
+  const { payoutPercents, payouts: nextPayouts } = adjustPayoutsForHeadcount({
+    buyInCents: tournament.buyInCents,
+    playerCount,
+    storedPercents: tournament.payoutPercents as number[],
+  });
   const payouts =
-    tournament.status === "LOBBY"
-      ? computePayoutsFromPercents(
-          tournament.buyInCents * playerCount,
-          payoutPercents,
-          playerCount
-        )
-      : null;
+    tournament.status !== "FINISHED" && !runningGame ? nextPayouts : null;
 
   const roster = tournament.players.map((p) => ({
     userId: p.userId,
@@ -418,6 +419,103 @@ export async function POST(
       ok: true,
       name: updated.name,
       actionTimerSeconds: updated.actionTimerSeconds,
+    });
+  }
+
+  if (action === "removePlayer") {
+    if (tournament.hostUserId !== session.user.id) {
+      return NextResponse.json(
+        { error: "Only the host can remove a player" },
+        { status: 403 }
+      );
+    }
+    const removeUserId =
+      typeof body.userId === "string" ? body.userId : null;
+    if (!removeUserId) {
+      return NextResponse.json({ error: "userId required" }, { status: 400 });
+    }
+    if (removeUserId === tournament.hostUserId) {
+      return NextResponse.json(
+        { error: "Cannot remove the host" },
+        { status: 400 }
+      );
+    }
+    if (!tournament.players.some((p) => p.userId === removeUserId)) {
+      return NextResponse.json({ error: "Player not in this night" }, { status: 404 });
+    }
+
+    const running = tournament.games.find((g) => g.status === "RUNNING");
+    const control = gameServerControlHeaders();
+    const gameServerUrl =
+      process.env.GAME_SERVER_URL ?? "http://localhost:3001";
+
+    if (running) {
+      if (!control.ok) {
+        return NextResponse.json({ error: control.error }, { status: 500 });
+      }
+      try {
+        const unseatRes = await fetch(
+          `${gameServerUrl}/tournaments/${id}/unseat`,
+          {
+            method: "POST",
+            headers: {
+              ...control.headers,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({ userId: removeUserId }),
+          }
+        );
+        if (!unseatRes.ok) {
+          const data = (await unseatRes.json().catch(() => null)) as {
+            error?: string;
+          } | null;
+          return NextResponse.json(
+            {
+              error:
+                data?.error ??
+                "Cannot remove a player after this tournament has started",
+            },
+            { status: unseatRes.status }
+          );
+        }
+      } catch (err) {
+        console.error("Could not unseat player on game server:", err);
+        return NextResponse.json(
+          { error: "Game server unreachable" },
+          { status: 500 }
+        );
+      }
+    }
+
+    await prisma.tournamentPlayer.delete({
+      where: {
+        tournamentId_userId: {
+          tournamentId: id,
+          userId: removeUserId,
+        },
+      },
+    });
+
+    const nextCount = tournament.players.length - 1;
+    const stored = tournament.payoutPercents as number[];
+    const { payoutPercents, payouts } = adjustPayoutsForHeadcount({
+      buyInCents: tournament.buyInCents,
+      playerCount: nextCount,
+      storedPercents: stored,
+    });
+    if (payoutPercentsChanged(stored, payoutPercents)) {
+      await prisma.tournament.update({
+        where: { id },
+        data: { payoutPercents },
+      });
+    }
+
+    return NextResponse.json({
+      ok: true,
+      removedUserId: removeUserId,
+      playerCount: nextCount,
+      payoutPercents,
+      payouts,
     });
   }
 

@@ -49,21 +49,20 @@ export function decideJoinNight(state: JoinNightState): JoinNightDecision {
   if (state.status === "FINISHED") {
     return { ok: false, error: "This game night has ended", status: 400 };
   }
-  if (state.hasRunningGame && !state.preDealJoinOpen) {
-    return {
-      ok: false,
-      error: "A tournament is in progress — join between tournaments",
-      status: 400,
-    };
-  }
   if (state.isFull) {
     return { ok: false, error: "Game night is full", status: 400 };
+  }
+
+  // Mid-tournament: sit at the table with no chips; next tourney auto-seats.
+  // Pre-deal / open table: sit with a stack. Otherwise lobby.
+  if (state.hasRunningGame) {
+    return { ok: true, alreadyJoined: false, destination: "table" };
   }
 
   return {
     ok: true,
     alreadyJoined: false,
-    destination: state.preDealJoinOpen ? "table" : "lobby",
+    destination: "lobby",
   };
 }
 

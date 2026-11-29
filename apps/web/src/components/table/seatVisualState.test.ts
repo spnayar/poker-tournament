@@ -6,7 +6,14 @@ import {
 } from "./seatVisualState";
 
 describe("seatVisualKind", () => {
-  it("orders out > folded > away > live", () => {
+  it("orders next > out > folded > away > live", () => {
+    expect(
+      seatVisualKind({
+        folded: false,
+        skipped: false,
+        awaitingNextTournament: true,
+      })
+    ).toBe("next");
     expect(
       seatVisualKind({
         folded: true,
@@ -31,11 +38,14 @@ describe("seatVisualKind", () => {
 });
 
 describe("showSeatHoleCards", () => {
-  it("hides hole-card backs for folded or eliminated seats", () => {
+  it("hides hole-card backs for folded, eliminated, or next-tourney seats", () => {
     expect(showSeatHoleCards({ folded: true })).toBe(false);
     expect(showSeatHoleCards({ folded: false, eliminated: true })).toBe(
       false
     );
+    expect(
+      showSeatHoleCards({ folded: false, awaitingNextTournament: true })
+    ).toBe(false);
     expect(showSeatHoleCards({ folded: false })).toBe(true);
   });
 });

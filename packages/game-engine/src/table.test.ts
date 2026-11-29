@@ -68,6 +68,31 @@ describe("TableEngine", () => {
     expect(pots.length).toBeGreaterThanOrEqual(1);
   });
 
+  it("mid-tournament sitter gets no chips/deal and is not eliminated", () => {
+    const table = new TableEngine(testTableConfig());
+    table.addPlayer(0, "u1", "Alice", null, 1000);
+    table.addPlayer(1, "u2", "Bob", null, 1000);
+    table.startHand();
+
+    table.addPlayer(2, "u3", "Late", null, 1000, {
+      awaitingNextTournament: true,
+    });
+    const late = table.getPublicState().seats.find((s) => s.userId === "u3");
+    expect(late?.chipCount).toBe(0);
+    expect(late?.awaitingNextTournament).toBe(true);
+    expect(late?.eliminated).toBe(false);
+
+    const actor = table.getPublicState().currentActorSeat!;
+    table.applyAction(actor, { type: "fold" });
+    expect(table.getPublicState().phase).toBe("hand-complete");
+
+    const after = table.getPublicState().seats.find((s) => s.userId === "u3");
+    expect(after?.awaitingNextTournament).toBe(true);
+    expect(after?.eliminated).toBe(false);
+    expect(table.removePlayer("u3")).toBe(true);
+    expect(table.hasPlayer("u3")).toBe(false);
+  });
+
   it("HU short stack all-in from blind proceeds to showdown, not fold win", () => {
     const table = new TableEngine(testTableConfig());
     table.addPlayer(0, "u1", "Short", null, 25);

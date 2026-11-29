@@ -112,9 +112,11 @@ export function PlayerSeat({
 
   const visualKind = seatVisualKind(seat);
   const isOut = visualKind === "out";
+  const isNextTourny = visualKind === "next";
   const isFolded = visualKind === "folded";
+  const isInactiveSeat = isOut || isNextTourny;
   const holeCards = myCards ?? [];
-  // Busted / folded seats watch with no cards — never show face-down backs.
+  // Busted / folded / next-tourney seats watch with no cards.
   const cardsToShow =
     !showSeatHoleCards(seat)
       ? []
@@ -124,10 +126,16 @@ export function PlayerSeat({
           ? holeCards
           : [undefined, undefined];
 
-  // Out beats Away. Folded is a separate hand-state (not Away).
+  // Out / Next beat Away. Folded is a separate hand-state (not Away).
   // Host sit-out and disconnect both surface as Away.
   const statusBadge =
-    visualKind === "out" ? "out" : visualKind === "away" ? "away" : null;
+    visualKind === "out"
+      ? "out"
+      : visualKind === "next"
+        ? "next"
+        : visualKind === "away"
+          ? "away"
+          : null;
 
   const actionTone = seat.lastAction
     ? isFolded
@@ -165,6 +173,7 @@ export function PlayerSeat({
     : opponentHolePresentation({
         folded: seat.folded,
         eliminated: seat.eliminated,
+        awaitingNextTournament: seat.awaitingNextTournament,
         revealHoleCards,
         showCards: !!showCards,
       });
@@ -217,24 +226,25 @@ export function PlayerSeat({
       </div>
     ) : null;
 
-  const nameClass = isFolded || isOut ? "text-slate-500" : "text-slate-100";
-  const chipClass = isFolded ? "text-slate-500" : "text-amber-400";
+  const nameClass =
+    isFolded || isInactiveSeat ? "text-slate-500" : "text-slate-100";
+  const chipClass = isFolded || isNextTourny ? "text-slate-500" : "text-amber-400";
 
   const seatPod = (
       <div
         className={`relative z-10 flex items-center gap-1.5 rounded-full pl-0.5 pr-2.5 py-0.5 border shadow-[0_4px_14px_rgba(0,0,0,0.45)] ${
-          isActive && !isFolded && !isOut
+          isActive && !isFolded && !isInactiveSeat
             ? "bg-slate-950/95 border-amber-400 ring-2 ring-amber-400/55"
-            : isWinner && !isFolded && !isOut
+            : isWinner && !isFolded && !isInactiveSeat
               ? "bg-slate-950/95 border-emerald-400 ring-2 ring-emerald-400/50"
-              : isFolded || isOut
+              : isFolded || isInactiveSeat
                 ? "bg-slate-950/55 border-slate-700/70 shadow-none"
                 : isSpeaking
                   ? "bg-slate-950/92 border-emerald-400/80 ring-1 ring-emerald-400/40"
                   : "bg-slate-950/88 border-slate-600/90"
         }`}
       >
-        {isActive && !isFolded && !isOut ? (
+        {isActive && !isFolded && !isInactiveSeat ? (
           <motion.span
             className="pointer-events-none absolute inset-0 rounded-full border border-amber-300/70"
             animate={{ opacity: [0.95, 0.35, 0.95] }}
@@ -250,7 +260,7 @@ export function PlayerSeat({
             src={getAvatarUrl(seat.displayName, seat.avatarUrl)}
             alt=""
             className={`relative z-10 w-8 h-8 sm:w-9 sm:h-9 rounded-full border-2 bg-slate-800 object-cover ${
-              isFolded || isOut
+              isFolded || isInactiveSeat
                 ? "border-slate-600 grayscale"
                 : statusBadge
                   ? "border-slate-400 grayscale"
@@ -266,6 +276,10 @@ export function PlayerSeat({
           {statusBadge === "out" ? (
             <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 z-20 px-1 py-px rounded text-[8px] font-bold text-slate-950 whitespace-nowrap bg-slate-300">
               Out
+            </span>
+          ) : statusBadge === "next" ? (
+            <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 z-20 px-1 py-px rounded text-[8px] font-bold text-slate-950 whitespace-nowrap bg-amber-400/90">
+              Next
             </span>
           ) : statusBadge === "away" ? (
             <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 z-20 px-1 py-px rounded text-[8px] font-bold text-white whitespace-nowrap bg-slate-600">
@@ -295,7 +309,7 @@ export function PlayerSeat({
               type="button"
               onClick={() => setMenuOpen((o) => !o)}
               className={`block text-[11px] sm:text-xs font-semibold max-w-[5.5rem] sm:max-w-[6.5rem] truncate underline-offset-2 hover:underline ${nameClass} ${
-                isFolded || isOut ? "" : "hover:text-amber-200"
+                isFolded || isInactiveSeat ? "" : "hover:text-amber-200"
               }`}
               aria-haspopup="menu"
               aria-expanded={menuOpen}
@@ -313,6 +327,10 @@ export function PlayerSeat({
           {isOut ? (
             <p className="text-[11px] sm:text-xs text-slate-400 font-semibold">
               Out
+            </p>
+          ) : isNextTourny ? (
+            <p className="text-[11px] sm:text-xs text-amber-400/90 font-semibold">
+              Next game
             </p>
           ) : (
             <p
@@ -400,7 +418,7 @@ export function PlayerSeat({
       key={`${seat.seatId}-${visualKind}`}
       className={`absolute flex flex-col items-center${
         revealHoleCards || isMe ? " z-20" : " z-10"
-      }${isFolded || isOut ? " grayscale" : ""}`}
+      }${isFolded || isInactiveSeat ? " grayscale" : ""}`}
       style={{
         left: `${position.x}%`,
         top: `${position.y}%`,
@@ -408,17 +426,25 @@ export function PlayerSeat({
       }}
       animate={{
         // Folded = out of hand (grey + no cards). Away = still in hand, badge only.
-        opacity: isOut ? 0.5 : isFolded ? 0.32 : statusBadge ? 0.55 : 1,
+        opacity: isInactiveSeat
+          ? 0.5
+          : isFolded
+            ? 0.32
+            : statusBadge
+              ? 0.55
+              : 1,
       }}
       data-seat-visual={visualKind}
       aria-label={
         isOut
           ? `${seat.displayName}, out`
-          : isFolded
-            ? `${seat.displayName}, folded`
-            : statusBadge
-              ? `${seat.displayName}, away`
-              : undefined
+          : isNextTourny
+            ? `${seat.displayName}, next tournament`
+            : isFolded
+              ? `${seat.displayName}, folded`
+              : statusBadge
+                ? `${seat.displayName}, away`
+                : undefined
       }
     >
       {isMe || showOpponentFan ? (

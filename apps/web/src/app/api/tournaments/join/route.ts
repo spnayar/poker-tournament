@@ -11,10 +11,17 @@ import {
 import { gameServerControlHeaders } from "@/lib/gameServerControl";
 import { joinCodeLimiter } from "@/lib/rateLimit";
 import { requestIp } from "@/lib/requestIp";
+import {
+  adjustPayoutsForHeadcount,
+  payoutPercentsChanged,
+} from "@/lib/rosterPayouts";
 
-async function fetchPreDealJoinOpen(tournamentId: string): Promise<boolean> {
+async function fetchJoinWindow(tournamentId: string): Promise<{
+  canJoin: boolean;
+  preDeal: boolean;
+}> {
   const control = gameServerControlHeaders();
-  if (!control.ok) return false;
+  if (!control.ok) return { canJoin: false, preDeal: false };
   const gameServerUrl =
     process.env.GAME_SERVER_URL ?? "http://localhost:3001";
   try {
@@ -22,13 +29,17 @@ async function fetchPreDealJoinOpen(tournamentId: string): Promise<boolean> {
       `${gameServerUrl}/tournaments/${tournamentId}/join-window`,
       { headers: control.headers, cache: "no-store" }
     );
-    if (!res.ok) return false;
+    if (!res.ok) return { canJoin: false, preDeal: false };
     const data = (await res.json().catch(() => null)) as {
       canJoin?: unknown;
+      preDeal?: unknown;
     } | null;
-    return data?.canJoin === true;
+    return {
+      canJoin: data?.canJoin === true,
+      preDeal: data?.preDeal === true,
+    };
   } catch {
-    return false;
+    return { canJoin: false, preDeal: false };
   }
 }
 
@@ -118,10 +129,19 @@ export async function POST(req: Request) {
     (p) => p.userId === session.user!.id
   );
 
-  const preDealJoinOpen =
-    Boolean(runningGame) && !alreadyJoined
-      ? await fetchPreDealJoinOpen(tournament.id)
-      : false;
+  let preDealJoinOpen = false;
+  if (Boolean(runningGame) && !alreadyJoined) {
+    const window = await fetchJoinWindow(tournament.id);
+    preDealJoinOpen = window.preDeal;
+    if (!window.canJoin && tournament.players.length >= tournament.maxPlayers) {
+      // decideJoinNight also checks isFull; seat-full mid-hand is a soft block.
+    } else if (!window.canJoin) {
+      return NextResponse.json(
+        { error: "This table is full — try again between tournaments" },
+        { status: 400 }
+      );
+    }
+  }
 
   const decision = decideJoinNight({
     status: tournament.status,
@@ -145,6 +165,20 @@ export async function POST(req: Request) {
         userId: session.user.id,
       },
     });
+
+    const nextCount = tournament.players.length + 1;
+    const stored = tournament.payoutPercents as number[];
+    const { payoutPercents } = adjustPayoutsForHeadcount({
+      buyInCents: tournament.buyInCents,
+      playerCount: nextCount,
+      storedPercents: stored,
+    });
+    if (payoutPercentsChanged(stored, payoutPercents)) {
+      await prisma.tournament.update({
+        where: { id: tournament.id },
+        data: { payoutPercents },
+      });
+    }
   }
 
   return NextResponse.json({
