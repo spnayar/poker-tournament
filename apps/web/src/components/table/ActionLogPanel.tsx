@@ -9,7 +9,11 @@ import {
   useCallback,
   useState,
 } from "react";
-import { formatRankDisplay } from "@/lib/cardDisplay";
+import {
+  formatRankDisplay,
+  suitLogColorClass,
+  suitSymbol,
+} from "@/lib/cardDisplay";
 import { getAvatarUrl } from "@/lib/utils";
 import { InstagramFollowLink } from "@/components/InstagramFollowLink";
 import type { ActionLogEntry } from "@poker/protocol";
@@ -29,19 +33,6 @@ interface ActionLogPanelProps {
 /** Stick to latest when within this many px of the top (newest-first log). */
 const STICK_TO_LATEST_THRESHOLD_PX = 48;
 
-const SUIT_SYMBOLS: Record<string, string> = {
-  c: "♣",
-  d: "♦",
-  h: "♥",
-  s: "♠",
-};
-
-const SUIT_COLORS: Record<string, string> = {
-  c: "text-slate-300",
-  d: "text-red-400",
-  h: "text-red-400",
-  s: "text-slate-300",
-};
 
 function actionColor(action: string): string {
   if (action === "Fold") return "text-red-400";
@@ -100,15 +91,16 @@ function communityStreetShown(
 function LogPlayingCard({ card }: { card: string }) {
   const rank = formatRankDisplay(card[0]!);
   const suit = card[1]!;
-  const suitSymbol = SUIT_SYMBOLS[suit] ?? suit;
-  const colorClass = SUIT_COLORS[suit] ?? "text-slate-300";
+  const colorClass = suitLogColorClass(suit);
 
   return (
     <span
-      className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-white border border-slate-600 text-xs font-bold font-mono tabular-nums ${colorClass}`}
+      className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-white border border-slate-600 text-xs font-black font-mono tabular-nums ${colorClass}`}
     >
       <span>{rank}</span>
-      <span>{suitSymbol}</span>
+      <span className="text-sm leading-none" aria-hidden>
+        {suitSymbol(suit)}
+      </span>
     </span>
   );
 }

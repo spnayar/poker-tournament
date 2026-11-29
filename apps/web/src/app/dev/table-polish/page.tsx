@@ -264,16 +264,16 @@ export default function TablePolishPreviewPage() {
               <div className="relative w-full h-full max-w-3xl max-h-full pb-5 sm:pb-8 overflow-visible">
                 <PokerTable
                   seats={seats}
-                  board={["Ah", "Kd", "7c"]}
+                  board={["Ah", "Kd", "7c", "Ts"]}
                   pots={[{ amount: 450, eligibleSeatIds: seats.map((s) => s.seatId) }]}
                   totalPot={450}
                   myUserId={ME}
-                  myCards={["As", "Qs"]}
+                  myCards={["2c", "2d"]}
                   shownCards={shownCards}
                   viewerSeatId={0}
                   dealerSeat={0}
                   currentActorSeat={0}
-                  phase="flop"
+                  phase="turn"
                   animateDeal={false}
                   actionDeadlineAt={Date.now() + 18000}
                   serverNow={Date.now()}
@@ -284,7 +284,7 @@ export default function TablePolishPreviewPage() {
               actionLog={log}
               currentActorSeat={0}
               handNumber={12}
-              visibleBoard={["Ah", "Kd", "7c", undefined, undefined]}
+              visibleBoard={["Ah", "Kd", "7c", "Ts", undefined]}
               hideAwards={false}
             />
           </div>

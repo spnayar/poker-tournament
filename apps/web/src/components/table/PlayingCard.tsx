@@ -1,25 +1,15 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { formatRankDisplay } from "@/lib/cardDisplay";
+import {
+  formatRankDisplay,
+  suitFaceColorClass,
+  suitSymbol as suitGlyph,
+} from "@/lib/cardDisplay";
 import {
   COMMUNITY_FLIP_DURATION_SEC,
   HOLE_CARD_DEAL_DURATION_SEC,
 } from "./tableAnimation";
-
-const SUIT_SYMBOLS: Record<string, string> = {
-  c: "♣",
-  d: "♦",
-  h: "♥",
-  s: "♠",
-};
-
-const SUIT_COLORS: Record<string, string> = {
-  c: "text-slate-900",
-  d: "text-red-600",
-  h: "text-red-600",
-  s: "text-slate-900",
-};
 
 const CARD_CLASS =
   "w-11 h-[3.85rem] sm:w-14 sm:h-20 rounded-md sm:rounded-lg shadow-md sm:shadow-lg flex flex-col items-center justify-center select-none";
@@ -31,6 +21,60 @@ interface PlayingCardProps {
   delay?: number;
   animateDeal?: boolean;
   variant?: "hole" | "community";
+}
+
+/** Bold filled suit icons — clearer than unicode at hole/community sizes. */
+function SuitMark({
+  suit,
+  className = "",
+}: {
+  suit: string;
+  className?: string;
+}) {
+  const label = suitGlyph(suit);
+  const svgClass = `block shrink-0 ${className}`;
+
+  switch (suit) {
+    case "h":
+      return (
+        <svg viewBox="0 0 24 24" className={svgClass} aria-hidden focusable="false">
+          <path
+            fill="currentColor"
+            d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"
+          />
+        </svg>
+      );
+    case "d":
+      return (
+        <svg viewBox="0 0 24 24" className={svgClass} aria-hidden focusable="false">
+          <path fill="currentColor" d="M12 2.2L21.8 12 12 21.8 2.2 12z" />
+        </svg>
+      );
+    case "s":
+      return (
+        <svg viewBox="0 0 24 24" className={svgClass} aria-hidden focusable="false">
+          <path
+            fill="currentColor"
+            d="M12 2C8.2 7.2 4 10.4 4 14.2A4.6 4.6 0 0 0 8.6 18.8c1.1 0 2-.4 2.7-1V21.5h1.4V17.8c.7.6 1.6 1 2.7 1A4.6 4.6 0 0 0 20 14.2C20 10.4 15.8 7.2 12 2z"
+          />
+        </svg>
+      );
+    case "c":
+      return (
+        <svg viewBox="0 0 24 24" className={svgClass} aria-hidden focusable="false">
+          <path
+            fill="currentColor"
+            d="M12 3a3.4 3.4 0 0 0-.2 6.8A3.5 3.5 0 0 0 7 14.2c0 1.9 1.5 3.3 3.4 3.3.6 0 1.2-.1 1.7-.4V20H9.2v1.4h5.6V20H12.9v-2.9c.5.3 1.1.4 1.7.4 1.9 0 3.4-1.4 3.4-3.3a3.5 3.5 0 0 0-4.8-4.4A3.4 3.4 0 0 0 12 3z"
+          />
+        </svg>
+      );
+    default:
+      return (
+        <span className={`leading-none font-black ${className}`} aria-hidden>
+          {label}
+        </span>
+      );
+  }
 }
 
 function CardBack({ className = "" }: { className?: string }) {
@@ -62,26 +106,27 @@ function CardFace({
 }) {
   const rank = formatRankDisplay(card[0]!);
   const suit = card[1]!;
-  const suitSymbol = SUIT_SYMBOLS[suit] ?? suit;
-  const colorClass = SUIT_COLORS[suit] ?? "text-slate-900";
+  const colorClass = suitFaceColorClass(suit);
   // "10" is two glyphs — tighten on mobile so it still fits w-11 cards.
   const rankSize =
     rank === "10"
-      ? "text-sm sm:text-base tracking-tight"
-      : "text-base sm:text-lg";
+      ? "text-sm sm:text-lg tracking-tight"
+      : "text-lg sm:text-xl";
 
   return (
     <div
-      className={`${CARD_CLASS} bg-slate-50 border border-slate-300/90 ${className}`}
+      className={`${CARD_CLASS} bg-slate-50 border border-slate-300/90 gap-0.5 sm:gap-1 ${className}`}
+      aria-label={`${rank} of ${suitGlyph(suit)}`}
     >
       <span
-        className={`${rankSize} font-bold leading-none tabular-nums ${colorClass}`}
+        className={`${rankSize} font-black leading-none tabular-nums ${colorClass}`}
       >
         {rank}
       </span>
-      <span className={`text-lg sm:text-xl leading-none ${colorClass}`}>
-        {suitSymbol}
-      </span>
+      <SuitMark
+        suit={suit}
+        className={`w-7 h-7 sm:w-9 sm:h-9 ${colorClass}`}
+      />
     </div>
   );
 }
