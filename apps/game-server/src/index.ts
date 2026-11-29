@@ -115,6 +115,11 @@ interface TournamentRoom {
   playerSockets: Map<string, string>;
   /** Players who have JOINed this running game at least once (Away only after this). */
   seenPlayers: Set<string>;
+  /**
+   * Host Mark Back while the seat's socket is still gone — suppress Away badge
+   * and disconnect sit-out until they reconnect (or host Mark Away again).
+   */
+  hostClearedAway: Set<string>;
   seatByUserId: Map<string, number>;
   buyInCents: number;
   gameId: string;
@@ -288,7 +293,10 @@ function publicTableState(room: TournamentRoom): TableState {
       state.seats,
       room.seenPlayers,
       room.playerSockets.keys(),
-      { enabled: !isPreStartSeating(state) }
+      {
+        enabled: !isPreStartSeating(state),
+        suppressUserIds: room.hostClearedAway,
+      }
     ),
   };
 }
@@ -376,6 +384,7 @@ function buildRoom(
     table,
     playerSockets: new Map(),
     seenPlayers: new Set(),
+    hostClearedAway: new Set(),
     seatByUserId: buildSeatMap(table),
     buyInCents: tournament.buyInCents,
     gameId: game.id,
@@ -644,6 +653,8 @@ async function sitOutDisconnectedPlayer(
 ): Promise<void> {
   if (rooms.get(tournamentId) !== room) return;
   if (room.playerSockets.has(userId)) return;
+  // Host Mark Back while offline — do not re-enter Away until reconnect.
+  if (room.hostClearedAway.has(userId)) return;
   // Blips while waiting to start must not mark Away / I'm back.
   if (isPreStartSeating(room.table.getPublicState())) return;
 
@@ -663,6 +674,7 @@ async function sitOutDisconnectedPlayer(
 function sitOutDisconnectedSeenPlayers(room: TournamentRoom): void {
   for (const userId of room.seenPlayers) {
     if (room.playerSockets.has(userId)) continue;
+    if (room.hostClearedAway.has(userId)) continue;
     const seatId = room.seatByUserId.get(userId);
     if (seatId === undefined) continue;
     if (room.table.getSkipReason(seatId) === "host") continue;
@@ -1343,6 +1355,7 @@ io.on("connection", (socket) => {
     );
 
     clearDisconnectTimer(room, user.userId);
+    room.hostClearedAway.delete(user.userId);
     const seatId = room.seatByUserId.get(user.userId);
     if (
       seatId !== undefined &&
@@ -1511,6 +1524,13 @@ io.on("connection", (socket) => {
     }
 
     const { seatId } = parsed.data;
+    const seatedUserId = [...room.seatByUserId.entries()].find(
+      ([, seat]) => seat === seatId
+    )?.[0];
+    if (seatedUserId) {
+      room.hostClearedAway.delete(seatedUserId);
+      clearDisconnectTimer(room, seatedUserId);
+    }
     if (!room.table.setSkipped(seatId, true, "host")) {
       socket.emit(ServerEvents.ERROR, {
         message: "Could not mark that player away",
@@ -1554,14 +1574,15 @@ io.on("connection", (socket) => {
     const seatedUserId = [...room.seatByUserId.entries()].find(
       ([, seat]) => seat === seatId
     )?.[0];
-    // Self-return always clears sit-out (socket is live). Host unsitting an
-    // offline seat falls back to disconnect sit-out.
-    if (
-      !isSelf &&
-      seatedUserId &&
-      !room.playerSockets.has(seatedUserId)
-    ) {
-      room.table.setSkipped(seatId, true, "disconnect");
+    if (seatedUserId) {
+      clearDisconnectTimer(room, seatedUserId);
+      // Host Mark Back while socket is gone: leave them present (no Away
+      // auto check/fold) until they reconnect — do not re-sit as disconnect.
+      if (!isSelf && !room.playerSockets.has(seatedUserId)) {
+        room.hostClearedAway.add(seatedUserId);
+      } else {
+        room.hostClearedAway.delete(seatedUserId);
+      }
     }
 
     await afterAction(tournamentId, room);
@@ -1830,6 +1851,8 @@ io.on("connection", (socket) => {
     if (socket.data.watchingOnly) return;
     // Pre-start sitters stay present — no Away / auto check-fold until randomize.
     if (isPreStartSeating(room.table.getPublicState())) return;
+    // Host already Mark Back'd this offline seat — stay present.
+    if (room.hostClearedAway.has(user.userId)) return;
 
     clearDisconnectTimer(room, user.userId);
     const seatId = room.seatByUserId.get(user.userId);

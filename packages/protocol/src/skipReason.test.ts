@@ -80,6 +80,17 @@ describe("applySocketAwayFlags", () => {
     );
     expect(flagged.every((s) => s.away === false)).toBe(true);
   });
+
+  it("suppresses Away for host Mark Back while still offline", () => {
+    const flagged = applySocketAwayFlags(
+      seats,
+      ["host", "guest", "big"],
+      ["host"],
+      { suppressUserIds: ["guest"] }
+    );
+    expect(flagged.find((s) => s.userId === "guest")!.away).toBe(false);
+    expect(flagged.find((s) => s.userId === "big")!.away).toBe(true);
+  });
 });
 
 describe("isPreStartSeating", () => {
@@ -127,8 +138,16 @@ describe("hostSeatControl", () => {
     expect(hostSeatControl({ skipped: false })).toBe("away");
   });
 
+  it("offers Mark Back when the seat is socket-Away even before sit-out", () => {
+    expect(hostSeatControl({ skipped: false, away: true })).toBe("back");
+    expect(hostSeatControl({ skipped: true, away: true })).toBe("back");
+  });
+
   it("hides Away controls for eliminated seats", () => {
     expect(hostSeatControl({ skipped: false, eliminated: true })).toBeNull();
     expect(hostSeatControl({ skipped: true, eliminated: true })).toBeNull();
+    expect(
+      hostSeatControl({ skipped: false, away: true, eliminated: true })
+    ).toBeNull();
   });
 });

@@ -975,6 +975,57 @@ describe("TableEngine", () => {
     if (alice.isBigBlind) expect(alice.betThisRound).toBe(50);
   });
 
+  it("Away/skipped seats are still dealt hole cards then auto check/fold", () => {
+    const table = new TableEngine(testTableConfig());
+    table.addPlayer(0, "u1", "Alice", null, 1000);
+    table.addPlayer(1, "u2", "Bob", null, 1000);
+    table.addPlayer(2, "u3", "Carol", null, 1000);
+    expect(table.setSkipped(1, true, "host")).toBe(true);
+    expect(table.setSkipped(2, true, "disconnect")).toBe(true);
+    table.startHand();
+
+    expect(table.getHoleCards(0)).toHaveLength(2);
+    expect(table.getHoleCards(1)).toHaveLength(2);
+    expect(table.getHoleCards(2)).toHaveLength(2);
+
+    // Auto-act through preflop for Away seats; live Alice can still act.
+    let guard = 0;
+    while (guard++ < 24) {
+      const st = table.getPublicState();
+      if (st.phase !== "preflop") break;
+      const actor = st.currentActorSeat;
+      if (actor === null) break;
+      if (table.isSkipped(actor)) {
+        table.resolveSkippedActors();
+        continue;
+      }
+      const legal = table.getLegalActions(actor)!;
+      if (legal.canCall) {
+        expect(table.applyAction(actor, { type: "call" })).toBe(true);
+      } else if (legal.canCheck) {
+        expect(table.applyAction(actor, { type: "check" })).toBe(true);
+      } else {
+        break;
+      }
+    }
+
+    const after = table.getPublicState();
+    expect(
+      after.actionLog.some(
+        (e) => e.seatId === 1 && e.action.includes("(sit-out)")
+      )
+    ).toBe(true);
+    expect(
+      after.actionLog.some(
+        (e) => e.seatId === 2 && e.action.includes("(away)")
+      )
+    ).toBe(true);
+
+    // Mark Back — cleared seat can act manually again next opportunity.
+    table.setSkipped(1, false);
+    expect(table.isSkipped(1)).toBe(false);
+  });
+
   it("skipped player auto-folds when facing a bet", () => {
     const table = new TableEngine(testTableConfig());
     table.addPlayer(0, "u1", "Alice", null, 1000);

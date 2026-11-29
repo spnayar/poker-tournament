@@ -22,6 +22,9 @@ describe("seatVisualKind", () => {
       seatVisualKind({ folded: false, skipped: true, away: false })
     ).toBe("away");
     expect(
+      seatVisualKind({ folded: false, skipped: false, away: true })
+    ).toBe("away");
+    expect(
       seatVisualKind({ folded: false, skipped: false, away: false })
     ).toBe("live");
   });

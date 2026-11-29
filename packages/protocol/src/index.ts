@@ -85,7 +85,11 @@ export function applySocketAwayFlags<T extends { userId: string }>(
   seats: T[],
   seenUserIds: Iterable<string>,
   connectedUserIds: Iterable<string>,
-  opts?: { enabled?: boolean }
+  opts?: {
+    enabled?: boolean;
+    /** Host Mark Back while offline — stay present until reconnect. */
+    suppressUserIds?: Iterable<string>;
+  }
 ): (T & { away: boolean })[] {
   if (opts?.enabled === false) {
     return seats.map((seat) => ({ ...seat, away: false }));
@@ -93,9 +97,17 @@ export function applySocketAwayFlags<T extends { userId: string }>(
   const seen = seenUserIds instanceof Set ? seenUserIds : new Set(seenUserIds);
   const connected =
     connectedUserIds instanceof Set ? connectedUserIds : new Set(connectedUserIds);
+  const suppressed = opts?.suppressUserIds
+    ? opts.suppressUserIds instanceof Set
+      ? opts.suppressUserIds
+      : new Set(opts.suppressUserIds)
+    : null;
   return seats.map((seat) => ({
     ...seat,
-    away: seen.has(seat.userId) && !connected.has(seat.userId),
+    away:
+      seen.has(seat.userId) &&
+      !connected.has(seat.userId) &&
+      !(suppressed?.has(seat.userId) ?? false),
   }));
 }
 
@@ -137,14 +149,14 @@ export function formatActorWaitingLabel(opts: {
 
 /**
  * Host seat menu: Mark Away (sit-out auto check/fold) or Mark Back.
- * Works for host/disconnect/timeout sits — host can return anyone.
+ * Away badge = skipped sit-out OR live socket gone — both offer Mark Back.
  * Eliminated (busted) seats have no Away control — they stay Out.
  */
 export function hostSeatControl(
-  seat: { skipped: boolean; eliminated?: boolean }
+  seat: { skipped: boolean; away?: boolean; eliminated?: boolean }
 ): "away" | "back" | null {
   if (seat.eliminated) return null;
-  return seat.skipped ? "back" : "away";
+  return seat.skipped || seat.away ? "back" : "away";
 }
 
 export const ActionLogEntrySchema = z.object({
