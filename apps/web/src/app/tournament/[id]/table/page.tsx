@@ -904,9 +904,11 @@ export default function TablePage() {
   // Pre-start: never show Away / I'm back — first sit is present.
   const iAmSatOut =
     Boolean(mySeat?.skipped) && !gameFinished && !awaitingHostReady;
+  // Deal CTA lives on the felt (with the win banner); footer only for
+  // betting / fold-win reveal / host ready / away return.
   const showFooter =
     isBetting ||
-    showDealBar ||
+    canShowFoldWinCards ||
     awaitingHostReady ||
     iAmSatOut;
   const footerPad = showFooter ? Math.max(footerH, 52) + 8 : 0;
@@ -1067,8 +1069,39 @@ export default function TablePage() {
                   <HandResultOverlay
                     result={handResult}
                     shownCards={shownCards}
+                    dealSlot={
+                      showDealBar ? (
+                        <DealNextHandBar
+                          dealerName={nextDealer?.displayName ?? "the host"}
+                          canDeal={canDealNext}
+                          pending={dealNextPending}
+                          onDeal={dealNextHand}
+                          isViewerDealer={viewerIsNextDealer}
+                          dealerAway={
+                            Boolean(isHost) &&
+                            (nextDealerUnavailable || nextDealerSeat == null) &&
+                            !viewerIsNextDealer
+                          }
+                          embedded
+                        />
+                      ) : null
+                    }
                   />
                 )}
+                {showDealBar && !(showHandResult && handResult) ? (
+                  <DealNextHandBar
+                    dealerName={nextDealer?.displayName ?? "the host"}
+                    canDeal={canDealNext}
+                    pending={dealNextPending}
+                    onDeal={dealNextHand}
+                    isViewerDealer={viewerIsNextDealer}
+                    dealerAway={
+                      Boolean(isHost) &&
+                      (nextDealerUnavailable || nextDealerSeat == null) &&
+                      !viewerIsNextDealer
+                    }
+                  />
+                ) : null}
               </div>
             </div>
 
@@ -1133,20 +1166,6 @@ export default function TablePage() {
                 onShow={showFoldWinCards}
               />
             ) : null}
-            {showDealBar && (
-              <DealNextHandBar
-                dealerName={nextDealer?.displayName ?? "the host"}
-                canDeal={canDealNext}
-                pending={dealNextPending}
-                onDeal={dealNextHand}
-                isViewerDealer={viewerIsNextDealer}
-                dealerAway={
-                  Boolean(isHost) &&
-                  (nextDealerUnavailable || nextDealerSeat == null) &&
-                  !viewerIsNextDealer
-                }
-              />
-            )}
             {iAmSatOut && mySeat ? (
               <div className="flex items-center justify-center gap-3 py-1.5">
                 <p className="text-sm text-slate-300">

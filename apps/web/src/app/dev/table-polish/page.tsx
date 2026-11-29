@@ -391,6 +391,16 @@ export default function TablePolishPreviewPage() {
                   <HandResultOverlay
                     result={showdownResult}
                     shownCards={showdownShown}
+                    dealSlot={
+                      <DealNextHandBar
+                        dealerName="You"
+                        canDeal
+                        pending={false}
+                        onDeal={() => undefined}
+                        isViewerDealer
+                        embedded
+                      />
+                    }
                   />
                 ) : null}
               </div>
@@ -410,23 +420,15 @@ export default function TablePolishPreviewPage() {
         </div>
       </div>
 
-      <div
-        ref={footerRef}
-        className="fixed bottom-0 inset-x-0 z-40 border-t border-slate-700/50 bg-slate-950/97 shadow-[0_-6px_20px_rgba(0,0,0,0.4)]"
-      >
+      {preview !== "showdown" ? (
         <div
-          ref={footerContentRef}
-          className="max-w-7xl mx-auto px-2 py-1 safe-area-pb"
+          ref={footerRef}
+          className="fixed bottom-0 inset-x-0 z-40 border-t border-slate-700/50 bg-slate-950/97 shadow-[0_-6px_20px_rgba(0,0,0,0.4)]"
         >
-          {preview === "showdown" ? (
-            <DealNextHandBar
-              dealerName="You"
-              canDeal
-              pending={false}
-              onDeal={() => undefined}
-              isViewerDealer
-            />
-          ) : (
+          <div
+            ref={footerContentRef}
+            className="max-w-7xl mx-auto px-2 py-1 safe-area-pb"
+          >
             <ActionPanel
               legal={raiseLegal}
               onAction={() => undefined}
@@ -435,9 +437,9 @@ export default function TablePolishPreviewPage() {
               actionDeadlineAt={Date.now() + 18000}
               serverNow={Date.now()}
             />
-          )}
+          </div>
         </div>
-      </div>
+      ) : null}
     </div>
   );
 }

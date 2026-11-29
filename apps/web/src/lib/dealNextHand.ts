@@ -76,7 +76,7 @@ export function dealPromptToastTitle(opts: {
   return `${opts.dealerName}'s turn to deal`;
 }
 
-/** Footer hint beside the Deal button. */
+/** Supporting hint under the deal title. */
 export function dealPromptFooterHint(opts: {
   isViewerDealer: boolean;
   dealerName: string;
