@@ -58,6 +58,8 @@ interface PlayerSeatProps {
   actionSecondsLeft?: number | null;
   /** Zoom active-speaker match (name-based). Emerald ring — amber stays for “to act”. */
   isSpeaking?: boolean;
+  /** Between-hands showdown winner highlight (emerald). */
+  isWinner?: boolean;
   onSkip?: (seatId: number) => void;
   onUnskip?: (seatId: number) => void;
 }
@@ -77,6 +79,7 @@ export function PlayerSeat({
   isHost = false,
   actionSecondsLeft = null,
   isSpeaking = false,
+  isWinner = false,
   onSkip,
   onUnskip,
 }: PlayerSeatProps) {
@@ -232,11 +235,13 @@ export function PlayerSeat({
         className={`relative z-10 flex items-center gap-1.5 rounded-full pl-0.5 pr-2.5 py-0.5 border shadow-[0_4px_14px_rgba(0,0,0,0.45)] ${
           isActive && !isFolded && !isInactiveSeat
             ? "bg-slate-950/95 border-amber-400 ring-2 ring-amber-400/55"
-            : isFolded || isInactiveSeat
-              ? "bg-slate-950/55 border-slate-700/70 shadow-none"
-              : isSpeaking
-                ? "bg-slate-950/92 border-emerald-400/80 ring-1 ring-emerald-400/40"
-                : "bg-slate-950/88 border-slate-600/90"
+            : isWinner && !isFolded && !isInactiveSeat
+              ? "bg-slate-950/95 border-emerald-400 ring-2 ring-emerald-400/50"
+              : isFolded || isInactiveSeat
+                ? "bg-slate-950/55 border-slate-700/70 shadow-none"
+                : isSpeaking
+                  ? "bg-slate-950/92 border-emerald-400/80 ring-1 ring-emerald-400/40"
+                  : "bg-slate-950/88 border-slate-600/90"
         }`}
       >
         {isActive && !isFolded && !isInactiveSeat ? (
@@ -261,9 +266,11 @@ export function PlayerSeat({
                   ? "border-slate-400 grayscale"
                   : isSpeaking
                     ? "border-emerald-400"
-                    : isActive
-                      ? "border-amber-300"
-                      : "border-slate-500"
+                    : isWinner
+                      ? "border-emerald-400"
+                      : isActive
+                        ? "border-amber-300"
+                        : "border-slate-500"
             }`}
           />
           {statusBadge === "out" ? (
@@ -495,6 +502,8 @@ interface PokerTableProps {
   actionTimerPaused?: boolean;
   actionTimerPausedRemainingMs?: number | null;
   speakingUserIds?: string[];
+  /** Seat ids that won the last hand (showdown / fold-win highlight). */
+  winningSeatIds?: number[];
   onSkipPlayer?: (seatId: number) => void;
   onUnskipPlayer?: (seatId: number) => void;
 }
@@ -521,6 +530,7 @@ export function PokerTable({
   actionTimerPaused = false,
   actionTimerPausedRemainingMs = null,
   speakingUserIds = [],
+  winningSeatIds = [],
   onSkipPlayer,
   onUnskipPlayer,
 }: PokerTableProps) {
@@ -745,6 +755,7 @@ export function PokerTable({
             animateDeal={animateDeal}
             isHost={isHost}
             isSpeaking={(speakingUserIds ?? []).includes(seat.userId)}
+            isWinner={winningSeatIds.includes(seat.seatId)}
             actionSecondsLeft={
               seat.seatId === currentActorSeat ? actionSecondsLeft : null
             }

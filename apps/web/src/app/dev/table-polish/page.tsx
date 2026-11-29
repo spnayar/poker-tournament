@@ -9,9 +9,15 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { PokerTable } from "@/components/table/PokerTable";
 import { ActionPanel } from "@/components/table/ActionPanel";
 import { ActionLogPanel } from "@/components/table/ActionLogPanel";
+import { HandResultOverlay } from "@/components/table/HandResultOverlay";
 import { DealNextHandBar } from "@/components/table/DealNextHandBar";
 import { tableHeroAlignOffsets } from "@/lib/tableHeroAlign";
-import type { LegalActions, SeatPublic, ShownHand } from "@poker/protocol";
+import type {
+  HandResult,
+  LegalActions,
+  SeatPublic,
+  ShownHand,
+} from "@poker/protocol";
 
 const ME = "hero-user";
 
@@ -67,12 +73,41 @@ const raiseLegal: LegalActions = {
 
 export default function TablePolishPreviewPage() {
   const [seatCount, setSeatCount] = useState(7);
-  const [footerMode, setFooterMode] = useState<"action" | "deal">("deal");
+  const [preview, setPreview] = useState<"betting" | "showdown">("betting");
   const tableAlignRef = useRef<HTMLDivElement>(null);
   const footerContentRef = useRef<HTMLDivElement>(null);
   const footerRef = useRef<HTMLDivElement>(null);
   const seats = useMemo(() => mockSeats(seatCount), [seatCount]);
-  const shownCards: ShownHand[] = [];
+  const showdownShown: ShownHand[] = [
+    {
+      seatId: 0,
+      holeCards: ["As", "Qs"],
+      bestHand: ["As", "Ah", "Qs", "Kd", "7c"],
+    },
+    {
+      seatId: 2,
+      holeCards: ["Kh", "7h"],
+      bestHand: ["Ah", "Kd", "Kh", "7c", "7h"],
+    },
+  ];
+  const showdownResult: HandResult = {
+    handNumber: 12,
+    totalAwarded: 900,
+    winners: [
+      {
+        seatId: 0,
+        displayName: "You",
+        avatarUrl: null,
+        amount: 900,
+        potIndex: 0,
+        handName: "Pair, Aces",
+      },
+    ],
+    shownCards: showdownShown,
+  };
+  const shownCards: ShownHand[] =
+    preview === "showdown" ? showdownShown : [];
+  const heroCards = preview === "showdown" ? ["As", "Qs"] : ["2c", "2d"];
 
   useLayoutEffect(() => {
     const table = tableAlignRef.current;
@@ -109,7 +144,7 @@ export default function TablePolishPreviewPage() {
       ro.disconnect();
       window.removeEventListener("resize", sync);
     };
-  }, [footerMode, seatCount]);
+  }, [preview, seatCount]);
 
   const [log] = useState(() => [
     {
@@ -297,16 +332,16 @@ export default function TablePolishPreviewPage() {
           </select>
         </label>
         <label className="flex items-center gap-1">
-          Footer
+          Preview
           <select
             className="bg-slate-800 border border-slate-600 rounded px-1 py-0.5"
-            value={footerMode}
+            value={preview}
             onChange={(e) =>
-              setFooterMode(e.target.value === "deal" ? "deal" : "action")
+              setPreview(e.target.value as "betting" | "showdown")
             }
           >
-            <option value="deal">Deal</option>
-            <option value="action">Action</option>
+            <option value="betting">Betting</option>
+            <option value="showdown">Showdown</option>
           </select>
         </label>
         <span className="text-slate-500 truncate">
@@ -324,27 +359,49 @@ export default function TablePolishPreviewPage() {
               >
                 <PokerTable
                   seats={seats}
-                  board={["Ah", "Kd", "7c", "Ts"]}
-                  pots={[{ amount: 450, eligibleSeatIds: seats.map((s) => s.seatId) }]}
-                  totalPot={450}
+                  board={
+                    preview === "showdown"
+                      ? ["Ah", "Kd", "7c", "2s", "9h"]
+                      : ["Ah", "Kd", "7c", "Ts"]
+                  }
+                  pots={[
+                    {
+                      amount: preview === "showdown" ? 900 : 450,
+                      eligibleSeatIds: seats.map((s) => s.seatId),
+                    },
+                  ]}
+                  totalPot={preview === "showdown" ? 900 : 450}
                   myUserId={ME}
-                  myCards={["2c", "2d"]}
+                  myCards={heroCards}
                   shownCards={shownCards}
                   viewerSeatId={0}
                   dealerSeat={0}
-                  currentActorSeat={0}
-                  phase="turn"
+                  currentActorSeat={preview === "showdown" ? null : 0}
+                  phase={preview === "showdown" ? "hand-complete" : "turn"}
                   animateDeal={false}
-                  actionDeadlineAt={Date.now() + 18000}
+                  actionDeadlineAt={
+                    preview === "showdown" ? null : Date.now() + 18000
+                  }
                   serverNow={Date.now()}
+                  winningSeatIds={preview === "showdown" ? [0] : []}
                 />
+                {preview === "showdown" ? (
+                  <HandResultOverlay
+                    result={showdownResult}
+                    shownCards={showdownShown}
+                  />
+                ) : null}
               </div>
             </div>
             <ActionLogPanel
               actionLog={log}
-              currentActorSeat={0}
+              currentActorSeat={preview === "showdown" ? null : 0}
               handNumber={12}
-              visibleBoard={["Ah", "Kd", "7c", "Ts", undefined]}
+              visibleBoard={
+                preview === "showdown"
+                  ? ["Ah", "Kd", "7c", "2s", "9h"]
+                  : ["Ah", "Kd", "7c", "Ts", undefined]
+              }
               hideAwards={false}
             />
           </div>
@@ -359,7 +416,7 @@ export default function TablePolishPreviewPage() {
           ref={footerContentRef}
           className="max-w-7xl mx-auto px-2 py-1 safe-area-pb"
         >
-          {footerMode === "deal" ? (
+          {preview === "showdown" ? (
             <DealNextHandBar
               dealerName="You"
               canDeal
