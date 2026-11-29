@@ -1,14 +1,17 @@
 "use client";
 
 import { useSession } from "next-auth/react";
-import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { formatCents, getAvatarUrl } from "@/lib/utils";
 import { BrandLockup } from "@/components/BrandMark";
 import { AvatarPicker } from "@/components/profile/AvatarPicker";
 import type { AvatarOption } from "@/lib/avatars";
-import { needsProfileSetup } from "@/lib/profileSetup";
+import {
+  needsProfileSetup,
+  needsSettleUpPrompt,
+} from "@/lib/profileSetup";
 import {
   SETTLE_UP_DISCLAIMER,
   SETTLE_UP_HINTS,
@@ -40,9 +43,11 @@ interface ProfileUser {
   settleUpMethods: SettleUpMethod[];
 }
 
-export default function ProfilePage() {
+function ProfilePageContent() {
   const { data: session, status, update: updateSession } = useSession();
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const welcome = searchParams.get("welcome") === "1";
   const [stats, setStats] = useState<Stats | null>(null);
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [user, setUser] = useState<ProfileUser | null>(null);
@@ -215,6 +220,8 @@ export default function ProfilePage() {
 
   const avatarSrc = getAvatarUrl(user.displayName, user.avatarUrl);
   const setupNeeded = needsProfileSetup(user);
+  const settlePrompt = needsSettleUpPrompt(user);
+  const showWelcome = welcome || setupNeeded;
   const nameUnconfirmed = !user.displayNameSet;
   const avatarUnpicked = !user.avatarUrl;
 
@@ -229,21 +236,32 @@ export default function ProfilePage() {
             </Link>
           )}
           <Link href="/dashboard" className="text-emerald-400 text-sm hover:underline">
-            ← Back
+            ← Dashboard
           </Link>
         </div>
       </div>
 
-      {setupNeeded && (
+      {showWelcome && (
         <div className="mb-6 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4">
           <p className="font-semibold text-amber-300">
-            Set your display name and avatar
+            {welcome ? "Welcome — finish your profile" : "Finish your profile"}
           </p>
           <p className="text-sm text-slate-300 mt-1">
-            We suggested a name from your email. Confirm or change it, then pick
-            an avatar so friends recognize you at the table. You can keep
-            playing without this.
+            Set your username, pick an avatar (any DiceBear style), and add any
+            settle-up payout links friends should use. Settle-up is optional;
+            you can keep playing without it.
           </p>
+          <ol className="mt-3 text-sm text-slate-300 list-decimal list-inside space-y-1">
+            <li className={nameUnconfirmed ? "text-amber-200" : "text-slate-500"}>
+              Username {nameUnconfirmed ? "(needed)" : "✓"}
+            </li>
+            <li className={avatarUnpicked ? "text-amber-200" : "text-slate-500"}>
+              Avatar {avatarUnpicked ? "(needed)" : "✓"}
+            </li>
+            <li className={settlePrompt ? "text-amber-200" : "text-slate-500"}>
+              Settle-up links {settlePrompt ? "(optional)" : "✓"}
+            </li>
+          </ol>
         </div>
       )}
 
@@ -317,7 +335,13 @@ export default function ProfilePage() {
         prompt={avatarUnpicked}
       />
 
-      <section className="mb-8 rounded-xl p-4 border bg-slate-900 border-slate-800">
+      <section
+        className={`mb-8 rounded-xl p-4 border bg-slate-900 ${
+          showWelcome && settlePrompt
+            ? "border-amber-500/40"
+            : "border-slate-800"
+        }`}
+      >
         <h2 className="text-sm font-semibold text-slate-400 mb-1">
           Preferred settle-up
         </h2>
@@ -433,5 +457,19 @@ export default function ProfilePage() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function ProfilePage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen flex items-center justify-center">
+          <p className="text-slate-400">Loading profile...</p>
+        </div>
+      }
+    >
+      <ProfilePageContent />
+    </Suspense>
   );
 }
