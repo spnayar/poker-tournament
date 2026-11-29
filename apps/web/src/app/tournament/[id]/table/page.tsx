@@ -735,10 +735,11 @@ export default function TablePage() {
 
   async function playAnotherGame() {
     setHostActionLoading(true);
+    // Open only — Randomize seats & dealer starts this tourney (new shuffle).
     const res = await fetch(`/api/tournaments/${tournamentId}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "start" }),
+      body: JSON.stringify({ action: "open" }),
     });
     if (res.ok) {
       // GAME_STARTED broadcast will resync all players at the table.

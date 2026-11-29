@@ -435,6 +435,34 @@ describe("TableEngine", () => {
     expect(table.isSeatingReady()).toBe(false);
   });
 
+  it("each new table prepareTournamentStart picks a fresh seat order and dealer", () => {
+    const makeTable = () => {
+      const table = new TableEngine(testTableConfig());
+      table.addPlayer(0, "u1", "Alice", null, 1000);
+      table.addPlayer(1, "u2", "Bob", null, 1000);
+      table.addPlayer(2, "u3", "Carol", null, 1000);
+      return table;
+    };
+
+    const spy = vi.spyOn(Math, "random").mockReturnValue(0);
+    const first = makeTable();
+    expect(first.prepareTournamentStart()).toBe(true);
+    const firstSeats = first.getPublicState().seats.map((s) => s.userId);
+    const firstDealer = first.getPublicState().dealerSeat;
+    spy.mockRestore();
+
+    // Different RNG → different shuffle/dealer; join order alone must not stick.
+    const spy2 = vi.spyOn(Math, "random").mockReturnValue(0.99);
+    const second = makeTable();
+    expect(second.prepareTournamentStart()).toBe(true);
+    const secondSeats = second.getPublicState().seats.map((s) => s.userId);
+    const secondDealer = second.getPublicState().dealerSeat;
+    spy2.mockRestore();
+
+    expect(secondSeats).not.toEqual(firstSeats);
+    expect(secondDealer).not.toBe(firstDealer);
+  });
+
   it("findOpenSeat returns the first empty seat", () => {
     const table = new TableEngine(testTableConfig());
     table.addPlayer(0, "u1", "Alice", null, 1000);
