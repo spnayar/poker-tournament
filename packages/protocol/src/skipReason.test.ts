@@ -6,6 +6,7 @@ import {
   formatActorWaitingLabel,
   formatAwayBanner,
   hostSeatControl,
+  isPreStartSeating,
   shouldResumeOnReconnect,
 } from "./index";
 
@@ -68,6 +69,33 @@ describe("applySocketAwayFlags", () => {
   it("does not mark seats away until they have joined once", () => {
     const flagged = applySocketAwayFlags(seats, ["host"], ["host"]);
     expect(flagged.filter((s) => s.away).map((s) => s.userId)).toEqual([]);
+  });
+
+  it("keeps all seats present when Away flags are disabled (pre-start)", () => {
+    const flagged = applySocketAwayFlags(
+      seats,
+      ["host", "guest", "big"],
+      ["host"],
+      { enabled: false }
+    );
+    expect(flagged.every((s) => s.away === false)).toBe(true);
+  });
+});
+
+describe("isPreStartSeating", () => {
+  it("is true only while waiting for host to randomize", () => {
+    expect(
+      isPreStartSeating({ phase: "waiting", handNumber: 0, seatingReady: false })
+    ).toBe(true);
+    expect(
+      isPreStartSeating({ phase: "waiting", handNumber: 0 })
+    ).toBe(true);
+    expect(
+      isPreStartSeating({ phase: "waiting", handNumber: 0, seatingReady: true })
+    ).toBe(false);
+    expect(
+      isPreStartSeating({ phase: "preflop", handNumber: 1, seatingReady: true })
+    ).toBe(false);
   });
 });
 

@@ -838,7 +838,9 @@ export default function TablePage() {
     actorAway: actorSeat?.away === true,
     actorSkipped: actorSeat?.skipped === true,
   });
-  const iAmSatOut = Boolean(mySeat?.skipped) && !gameFinished;
+  // Pre-start: never show Away / I'm back — first sit is present.
+  const iAmSatOut =
+    Boolean(mySeat?.skipped) && !gameFinished && !awaitingHostReady;
   const showFooter =
     isBetting ||
     showDealBar ||

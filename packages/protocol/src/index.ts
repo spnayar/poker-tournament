@@ -64,12 +64,32 @@ export function shouldResumeOnReconnect(
   return reason !== "host";
 }
 
+/**
+ * Open table, host has not randomized yet. Sitters stay present — no disconnect
+ * Away / auto check-fold until the tournament actually starts.
+ */
+export function isPreStartSeating(state: {
+  phase: string;
+  handNumber: number;
+  seatingReady?: boolean;
+}): boolean {
+  return (
+    state.phase === "waiting" &&
+    state.handNumber === 0 &&
+    state.seatingReady !== true
+  );
+}
+
 /** Away is keyed by that seat's userId, never by who is to act. */
 export function applySocketAwayFlags<T extends { userId: string }>(
   seats: T[],
   seenUserIds: Iterable<string>,
-  connectedUserIds: Iterable<string>
+  connectedUserIds: Iterable<string>,
+  opts?: { enabled?: boolean }
 ): (T & { away: boolean })[] {
+  if (opts?.enabled === false) {
+    return seats.map((seat) => ({ ...seat, away: false }));
+  }
   const seen = seenUserIds instanceof Set ? seenUserIds : new Set(seenUserIds);
   const connected =
     connectedUserIds instanceof Set ? connectedUserIds : new Set(connectedUserIds);
