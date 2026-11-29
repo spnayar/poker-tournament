@@ -76,6 +76,32 @@ export function tournamentPath(
   return `/tournament/${id}`;
 }
 
+/** Where a member already in the night should go from the dashboard. */
+export function resumeNightDestination(opts: {
+  status: string;
+  hasRunningGame: boolean;
+}): "lobby" | "table" | "results" {
+  const decision = decideJoinNight({
+    status: opts.status,
+    hasRunningGame: opts.hasRunningGame,
+    alreadyJoined: true,
+    isFull: false,
+  });
+  return decision.ok ? decision.destination : "lobby";
+}
+
+export function resumeNightCtaLabel(
+  destination: "lobby" | "table" | "results"
+): string {
+  if (destination === "table") return "Return to table";
+  if (destination === "results") return "View results";
+  return "Return to lobby";
+}
+
+export function isLiveGameNight(status: string): boolean {
+  return status === "LOBBY" || status === "RUNNING";
+}
+
 export type JoinPreview = {
   name: string;
   hostDisplayName: string;

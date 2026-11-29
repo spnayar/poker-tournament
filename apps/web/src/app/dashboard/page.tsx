@@ -32,7 +32,14 @@ import {
   needsProfileSetup,
   PROFILE_PROMPT_DISMISS_KEY,
 } from "@/lib/profileSetup";
-import { JOIN_CODE_MAX_LENGTH, JOIN_CODE_MIN_LENGTH } from "@/lib/joinNight";
+import {
+  isLiveGameNight,
+  JOIN_CODE_MAX_LENGTH,
+  JOIN_CODE_MIN_LENGTH,
+  resumeNightCtaLabel,
+  resumeNightDestination,
+  tournamentPath,
+} from "@/lib/joinNight";
 import type { PastPlayer } from "@/lib/gameNightInvite";
 import {
   invitePeoplePayload,
@@ -52,6 +59,7 @@ interface Tournament {
   hostUserId: string;
   host: { displayName: string };
   games?: { id: string }[];
+  hasRunningGame?: boolean;
   _count: { players: number };
 }
 
@@ -223,6 +231,16 @@ export default function DashboardPage() {
     }
   }
 
+  const liveNights = tournaments.filter((t) => isLiveGameNight(t.status));
+  /** One clear entry point: the most recent live night. */
+  const activeNight = liveNights[0] ?? null;
+  const activeDestination = activeNight
+    ? resumeNightDestination({
+        status: activeNight.status,
+        hasRunningGame: Boolean(activeNight.hasRunningGame),
+      })
+    : null;
+
   const payoutValues = payoutValuesForPaidPlaces(form);
   const payoutTotal = payoutPercentsSum(payoutValues);
   const payoutError = validatePayoutPercents(payoutValues);
@@ -325,6 +343,32 @@ export default function DashboardPage() {
             </div>
           </div>
         )}
+
+      {activeNight && activeDestination && (
+        <div className="mb-6 rounded-xl border border-emerald-500/40 bg-emerald-950/30 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-sm font-medium text-emerald-300">
+              {activeNight.status === "RUNNING" && activeNight.hasRunningGame
+                ? "You're in a live game"
+                : "Game night in progress"}
+            </p>
+            <p className="text-xs text-slate-400 mt-0.5 truncate">
+              {activeNight.name}
+              {activeNight.status === "LOBBY"
+                ? " · Lobby open"
+                : activeNight.hasRunningGame
+                  ? " · Table open"
+                  : " · Between tournaments"}
+            </p>
+          </div>
+          <Link
+            href={tournamentPath(activeNight.id, activeDestination)}
+            className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-sm font-medium shrink-0 text-center"
+          >
+            {resumeNightCtaLabel(activeDestination)}
+          </Link>
+        </div>
+      )}
 
       <PlayStatsPanel playStats={playStats} ready={nightsReady} />
 
@@ -698,13 +742,17 @@ export default function DashboardPage() {
         )}
         {tournaments.map((t) => {
           const isHost = t.hostUserId === session?.user?.id;
+          const dest = resumeNightDestination({
+            status: t.status,
+            hasRunningGame: Boolean(t.hasRunningGame),
+          });
           return (
             <div
               key={t.id}
               className="flex items-stretch gap-2 bg-slate-900 rounded-xl border border-slate-800 hover:border-emerald-600/50 transition overflow-hidden"
             >
               <Link
-                href={`/tournament/${t.id}`}
+                href={tournamentPath(t.id, dest)}
                 className="flex-1 p-4 min-w-0"
               >
                 <div className="flex justify-between items-center">
