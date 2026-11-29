@@ -92,8 +92,76 @@ export type RivalHighlights = {
   easyMoney: RivalHighlight | null;
 };
 
+/**
+ * Visual heat for the dashboard Head-to-head list: finish record only
+ * (usually beat / lose / even). Ledger cents stay out of this cue.
+ */
+export type H2HFinishHeat = {
+  direction: "ahead" | "behind" | "even" | "none";
+  /** 0–1 strength of the finish imbalance (0 when even or no decided finishes). */
+  intensity: number;
+  /** Short label for the right-side cue. */
+  label: string;
+  /** Accessible summary, e.g. "Usually beat 2–1". */
+  ariaLabel: string;
+  /** Your share of decided finishes (ahead / (ahead+behind)); 0.5 when even/none. */
+  myShare: number;
+};
+
 /** Minimum shared game nights before Nemesis / Easy Money can be awarded. */
 export const MIN_RIVAL_NIGHTS_TOGETHER = 2;
+
+/**
+ * Map finish ahead/behind counts to a beat/lose heat cue for the H2H list.
+ * Pure: ignores ledger edge.
+ */
+export function h2hFinishHeat(row: {
+  finishesAhead: number;
+  finishesBehind: number;
+}): H2HFinishHeat {
+  const decided = row.finishesAhead + row.finishesBehind;
+  if (decided <= 0) {
+    return {
+      direction: "none",
+      intensity: 0,
+      label: "No finishes",
+      ariaLabel: "No decided finishes yet",
+      myShare: 0.5,
+    };
+  }
+
+  const myShare = row.finishesAhead / decided;
+  const intensity = Math.abs(row.finishesAhead - row.finishesBehind) / decided;
+  const score = `${row.finishesAhead}–${row.finishesBehind}`;
+
+  if (row.finishesAhead === row.finishesBehind) {
+    return {
+      direction: "even",
+      intensity: 0,
+      label: "Even",
+      ariaLabel: `Even finishes ${score}`,
+      myShare: 0.5,
+    };
+  }
+
+  if (row.finishesAhead > row.finishesBehind) {
+    return {
+      direction: "ahead",
+      intensity,
+      label: "Usually beat",
+      ariaLabel: `Usually beat ${score}`,
+      myShare,
+    };
+  }
+
+  return {
+    direction: "behind",
+    intensity,
+    label: "Usually lose",
+    ariaLabel: `Usually lose ${score}`,
+    myShare,
+  };
+}
 
 export type PlayerDashboardStats = {
   career: CareerPlayStats;

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   aggregatePlayerDashboardStats,
+  h2hFinishHeat,
   pickRivalHighlights,
   type DashboardGameInput,
   type HeadToHeadRow,
@@ -487,6 +488,39 @@ describe("aggregatePlayerDashboardStats", () => {
     expect(rivals.easyMoney?.avatarUrl).toBe("/cara.png");
     expect(rivals.easyMoney?.netLedgerEdgeCents).toBe(4000);
     expect(rivals.easyMoney?.nightsTogether).toBe(2);
+  });
+});
+
+describe("h2hFinishHeat", () => {
+  it("labels usually beat / lose from finish record and ignores ledger", () => {
+    expect(h2hFinishHeat({ finishesAhead: 2, finishesBehind: 1 })).toMatchObject({
+      direction: "ahead",
+      label: "Usually beat",
+      myShare: 2 / 3,
+    });
+    expect(h2hFinishHeat({ finishesAhead: 1, finishesBehind: 2 })).toMatchObject({
+      direction: "behind",
+      label: "Usually lose",
+      myShare: 1 / 3,
+    });
+    expect(h2hFinishHeat({ finishesAhead: 1, finishesBehind: 1 })).toMatchObject({
+      direction: "even",
+      label: "Even",
+      intensity: 0,
+      myShare: 0.5,
+    });
+    expect(h2hFinishHeat({ finishesAhead: 0, finishesBehind: 0 })).toMatchObject({
+      direction: "none",
+      label: "No finishes",
+      intensity: 0,
+    });
+  });
+
+  it("scales intensity with finish margin", () => {
+    expect(h2hFinishHeat({ finishesAhead: 3, finishesBehind: 0 }).intensity).toBe(1);
+    expect(
+      h2hFinishHeat({ finishesAhead: 2, finishesBehind: 1 }).intensity
+    ).toBeCloseTo(1 / 3);
   });
 });
 

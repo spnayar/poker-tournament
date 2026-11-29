@@ -2,10 +2,14 @@
 
 import { formatCents, getAvatarUrl, LEDGER_DISCLAIMER } from "@/lib/utils";
 import type {
+  H2HFinishHeat,
   PlayerDashboardStats,
   RivalHighlight,
 } from "@/lib/playerDashboardStats";
-import { MIN_RIVAL_NIGHTS_TOGETHER } from "@/lib/playerDashboardStats";
+import {
+  h2hFinishHeat,
+  MIN_RIVAL_NIGHTS_TOGETHER,
+} from "@/lib/playerDashboardStats";
 
 function formatFinish(place: number): string {
   if (place === 1) return "1st";
@@ -29,6 +33,49 @@ function rivalSupportLine(row: RivalHighlight, kind: "nemesis" | "easy"): string
     return `${nights} · ahead of you ${row.finishesBehind}–${row.finishesAhead} · ${ledgerSign(row.netLedgerEdgeCents)} ledger`;
   }
   return `${nights} · you ahead ${row.finishesAhead}–${row.finishesBehind} · ${ledgerSign(row.netLedgerEdgeCents)} ledger`;
+}
+
+function heatLabelClass(heat: H2HFinishHeat): string {
+  if (heat.direction === "ahead") return "text-emerald-400";
+  if (heat.direction === "behind") return "text-red-400";
+  return "text-slate-400";
+}
+
+function H2HHeatCue({ heat }: { heat: H2HFinishHeat }) {
+  const myPct = Math.round(heat.myShare * 100);
+  const theirPct = 100 - myPct;
+  const barOpacity =
+    heat.direction === "none" || heat.direction === "even"
+      ? 0.35
+      : 0.45 + heat.intensity * 0.55;
+
+  return (
+    <div
+      className="shrink-0 flex flex-col items-end gap-1 min-w-[5.5rem]"
+      aria-label={heat.ariaLabel}
+      title={heat.ariaLabel}
+    >
+      <span
+        className={`text-[11px] font-semibold leading-none tracking-wide ${heatLabelClass(heat)}`}
+      >
+        {heat.label}
+      </span>
+      <div
+        className="h-1.5 w-[5.5rem] rounded-full overflow-hidden bg-slate-800 flex"
+        style={{ opacity: barOpacity }}
+        aria-hidden="true"
+      >
+        <span
+          className="h-full bg-emerald-500"
+          style={{ width: `${myPct}%` }}
+        />
+        <span
+          className="h-full bg-red-400"
+          style={{ width: `${theirPct}%` }}
+        />
+      </div>
+    </div>
+  );
 }
 
 function RivalCard({
@@ -225,20 +272,17 @@ export function PlayStatsPanel({ playStats, ready }: Props) {
             Head-to-head
           </h3>
           <p className="text-slate-500 text-xs mt-0.5 mb-3">
-            Who finished ahead more often across nights you shared — ledger
-            edge is tracking only.
+            Who finished ahead more often across nights you shared. Heat is
+            finish record only — ledger stays tracking-only elsewhere.
           </p>
           <ul className="divide-y divide-slate-800/80">
             {headToHead.slice(0, 8).map((row) => {
-              const edgeColor =
-                row.netLedgerEdgeCents > 0
-                  ? "text-emerald-400"
-                  : row.netLedgerEdgeCents < 0
-                    ? "text-red-400"
-                    : "text-slate-400";
+              const heat = h2hFinishHeat(row);
               const aheadLabel =
                 row.finishesAhead === row.finishesBehind
-                  ? "even finishes"
+                  ? row.finishesAhead + row.finishesBehind === 0
+                    ? "no decided finishes"
+                    : "even finishes"
                   : row.finishesAhead > row.finishesBehind
                     ? `ahead ${row.finishesAhead}–${row.finishesBehind}`
                     : `behind ${row.finishesBehind}–${row.finishesAhead}`;
@@ -268,12 +312,7 @@ export function PlayStatsPanel({ playStats, ready }: Props) {
                       )}
                     </p>
                   </div>
-                  <p
-                    className={`shrink-0 font-mono text-sm tabular-nums ${edgeColor}`}
-                    title="Your ledger net minus theirs across shared sessions"
-                  >
-                    {ledgerSign(row.netLedgerEdgeCents)}
-                  </p>
+                  <H2HHeatCue heat={heat} />
                 </li>
               );
             })}
