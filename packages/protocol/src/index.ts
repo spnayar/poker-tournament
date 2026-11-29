@@ -135,7 +135,7 @@ export const ActionLogEntrySchema = z.object({
   action: z.string(),
   street: z.string(),
   handNumber: z.number(),
-  /** Community cards dealt on flop/turn/river (seatId -2). */
+  /** Board cards (seatId -2) or publicly shown hole cards (e.g. Shows). */
   cards: z.array(CardSchema).optional(),
 });
 export type ActionLogEntry = z.infer<typeof ActionLogEntrySchema>;

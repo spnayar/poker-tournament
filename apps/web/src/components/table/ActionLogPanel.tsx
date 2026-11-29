@@ -70,6 +70,8 @@ function streetLabel(street: string): string {
       return "River";
     case "showdown":
       return "Showdown";
+    case "hand-complete":
+      return "Hand complete";
     default:
       return street;
   }
@@ -334,11 +336,21 @@ export function ActionLogPanel({
                             <span className="text-xs font-medium text-slate-300">
                               {entry.displayName}
                             </span>
-                            <p
-                              className={`text-sm font-mono ${actionColor(entry.action)}`}
-                            >
-                              {entry.action}
-                            </p>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <p
+                                className={`text-sm font-mono ${actionColor(entry.action)}`}
+                              >
+                                {entry.action}
+                              </p>
+                              {entry.cards && entry.cards.length > 0
+                                ? entry.cards.map((card, i) => (
+                                    <LogPlayingCard
+                                      key={`${card}-${i}`}
+                                      card={card}
+                                    />
+                                  ))
+                                : null}
+                            </div>
                           </div>
                         </div>
                       </li>
