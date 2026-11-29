@@ -50,6 +50,15 @@ import {
 import { InviteComposeBox } from "@/components/InviteComposeBox";
 import { PlayStatsPanel } from "@/components/PlayStatsPanel";
 import type { PlayerDashboardStats } from "@/lib/playerDashboardStats";
+import {
+  nightHasOpenableResults,
+  sessionNetCents,
+  type DashboardFinishedGame,
+} from "@/lib/dashboardNightResults";
+import {
+  formatFinishPlace,
+  formatSessionLabelShort,
+} from "@/lib/labels";
 
 interface Tournament {
   id: string;
@@ -60,7 +69,7 @@ interface Tournament {
   maxPlayers: number;
   hostUserId: string;
   host: { displayName: string };
-  games?: { id: string }[];
+  games?: DashboardFinishedGame[];
   hasRunningGame?: boolean;
   _count: { players: number };
 }
@@ -760,69 +769,129 @@ export default function DashboardPage() {
         )}
         {tournaments.map((t) => {
           const isHost = t.hostUserId === session?.user?.id;
+          const finishedGames = t.games ?? [];
+          const canOpenResults = nightHasOpenableResults({
+            status: t.status,
+            finishedGames,
+          });
           const dest = resumeNightDestination({
             status: t.status,
             hasRunningGame: Boolean(t.hasRunningGame),
           });
+          const primaryHref = canOpenResults && dest === "results"
+            ? tournamentPath(t.id, "results")
+            : tournamentPath(t.id, dest);
           return (
             <div
               key={t.id}
-              className="flex items-stretch gap-2 bg-slate-900 rounded-xl border border-slate-800 hover:border-emerald-600/50 transition overflow-hidden"
+              className="bg-slate-900 rounded-xl border border-slate-800 hover:border-emerald-600/50 transition overflow-hidden"
             >
-              <Link
-                href={tournamentPath(t.id, dest)}
-                className="flex-1 p-4 min-w-0"
-              >
-                <div className="flex justify-between items-center">
-                  <div>
-                    <h3 className="font-semibold">{t.name}</h3>
-                    <p className="text-slate-400 text-sm">
-                      Host: {t.host.displayName} · {formatCents(t.buyInCents)}{" "}
-                      buy-in · {t.startingChips.toLocaleString()} chips
-                    </p>
-                  </div>
-                  <div className="text-right">
-                    <span
-                      className={`text-xs px-2 py-1 rounded-full ${
-                        t.status === "LOBBY"
-                          ? "bg-amber-500/20 text-amber-400"
+              <div className="flex items-stretch gap-2">
+                <Link
+                  href={primaryHref}
+                  className="flex-1 p-4 min-w-0"
+                >
+                  <div className="flex justify-between items-center gap-3">
+                    <div className="min-w-0">
+                      <h3 className="font-semibold truncate">{t.name}</h3>
+                      <p className="text-slate-400 text-sm">
+                        Host: {t.host.displayName} · {formatCents(t.buyInCents)}{" "}
+                        buy-in · {t.startingChips.toLocaleString()} chips
+                      </p>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <span
+                        className={`text-xs px-2 py-1 rounded-full ${
+                          t.status === "LOBBY"
+                            ? "bg-amber-500/20 text-amber-400"
+                            : t.status === "RUNNING"
+                              ? "bg-emerald-500/20 text-emerald-400"
+                              : "bg-slate-700 text-slate-400"
+                        }`}
+                      >
+                        {t.status === "LOBBY"
+                          ? "Lobby"
                           : t.status === "RUNNING"
-                            ? "bg-emerald-500/20 text-emerald-400"
-                            : "bg-slate-700 text-slate-400"
-                      }`}
-                    >
-                      {t.status === "LOBBY"
-                        ? "Lobby"
-                        : t.status === "RUNNING"
-                          ? "Active"
-                          : "Closed"}
-                    </span>
-                    <p className="text-slate-400 text-sm mt-1">
-                      {t._count.players}/{t.maxPlayers} players
-                      {(t.games?.length ?? 0) > 0 &&
-                        ` · ${t.games!.length} tournament${t.games!.length === 1 ? "" : "s"}`}
-                    </p>
+                            ? "Active"
+                            : "Closed"}
+                      </span>
+                      <p className="text-slate-400 text-sm mt-1">
+                        {t._count.players}/{t.maxPlayers} players
+                        {finishedGames.length > 0 &&
+                          ` · ${finishedGames.length} tournament${finishedGames.length === 1 ? "" : "s"}`}
+                      </p>
+                    </div>
                   </div>
-                </div>
-              </Link>
-              {isHost && (
-                <div className="flex flex-col border-l border-slate-800 shrink-0">
-                  <Link
-                    href={`/tournament/${t.id}?settings=1`}
-                    className="px-4 py-3 text-sm text-emerald-400 hover:bg-slate-800/70 text-center"
-                    title="Open game night settings"
-                  >
-                    Settings
-                  </Link>
-                  <button
-                    type="button"
-                    onClick={() => deleteTournament(t.id, t.name)}
-                    disabled={deletingId === t.id}
-                    className="px-4 py-3 text-sm text-red-400 hover:bg-red-950/40 border-t border-slate-800 disabled:opacity-50"
-                    title="Delete game night"
-                  >
-                    {deletingId === t.id ? "…" : "Delete"}
-                  </button>
+                </Link>
+                {(canOpenResults || isHost) && (
+                  <div className="flex flex-col border-l border-slate-800 shrink-0">
+                    {canOpenResults && (
+                      <Link
+                        href={tournamentPath(t.id, "results")}
+                        className="px-4 py-3 text-sm text-amber-300 hover:bg-slate-800/70 text-center"
+                        title="Open tournament results — places and won/lost"
+                      >
+                        Results
+                      </Link>
+                    )}
+                    {isHost && (
+                      <>
+                        <Link
+                          href={`/tournament/${t.id}?settings=1`}
+                          className={`px-4 py-3 text-sm text-emerald-400 hover:bg-slate-800/70 text-center${
+                            canOpenResults ? " border-t border-slate-800" : ""
+                          }`}
+                          title="Open game night settings"
+                        >
+                          Settings
+                        </Link>
+                        <button
+                          type="button"
+                          onClick={() => deleteTournament(t.id, t.name)}
+                          disabled={deletingId === t.id}
+                          className="px-4 py-3 text-sm text-red-400 hover:bg-red-950/40 border-t border-slate-800 disabled:opacity-50"
+                          title="Delete game night"
+                        >
+                          {deletingId === t.id ? "…" : "Delete"}
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+              {finishedGames.length > 0 && (
+                <div className="border-t border-slate-800 px-4 py-2 space-y-1">
+                  {finishedGames.map((game) => {
+                    const net =
+                      game.myPayoutCents != null
+                        ? sessionNetCents(game.myPayoutCents, t.buyInCents)
+                        : null;
+                    return (
+                      <Link
+                        key={game.id}
+                        href={`/tournament/${t.id}/results?game=${game.gameNumber}`}
+                        className="flex items-center justify-between gap-3 text-sm rounded-md px-1 py-1 hover:bg-slate-800/60"
+                      >
+                        <span className="text-slate-300">
+                          {formatSessionLabelShort(game.gameNumber)}
+                          {game.chopped ? " · chop" : ""}
+                        </span>
+                        <span className="text-slate-400 tabular-nums shrink-0">
+                          {game.chopped
+                            ? game.myPayoutCents != null
+                              ? `your share ${formatCents(game.myPayoutCents)}`
+                              : "chopped"
+                            : game.myFinishPosition != null
+                              ? `${formatFinishPlace(game.myFinishPosition)}${
+                                  net != null
+                                    ? ` · ${net >= 0 ? "+" : ""}${formatCents(net)}`
+                                    : ""
+                                }`
+                              : "View places"}
+                        </span>
+                      </Link>
+                    );
+                  })}
                 </div>
               )}
             </div>
