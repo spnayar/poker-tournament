@@ -8,16 +8,22 @@ export const FLOP_CARD_STAGGER_SEC = 0.4;
 export const STREET_CARD_STAGGER_SEC = 0.35;
 
 /** Seconds between flop cards during an all-in runout (preflop shove). */
-export const RUNOUT_FLOP_CARD_STAGGER_SEC = 0.85;
+export const RUNOUT_FLOP_CARD_STAGGER_SEC = 0.35;
 
-/** Pause after the flop before turn during an all-in runout. */
-export const RUNOUT_FLOP_PAUSE_SEC = 0.9;
+/**
+ * Pause after flop before turn, and after turn before river, during an
+ * all-in runout (flop → pause → turn → pause → river).
+ */
+export const RUNOUT_STREET_PAUSE_SEC = 1.5;
 
-/** Pause before turn/river (or river-only) during an all-in runout. */
-export const RUNOUT_STREET_DELAY_SEC = 0.9;
+/** @deprecated Use RUNOUT_STREET_PAUSE_SEC */
+export const RUNOUT_FLOP_PAUSE_SEC = RUNOUT_STREET_PAUSE_SEC;
 
-/** Seconds between turn and river during an all-in runout. */
-export const RUNOUT_CARD_STAGGER_SEC = 1.4;
+/** @deprecated Use RUNOUT_STREET_PAUSE_SEC */
+export const RUNOUT_STREET_DELAY_SEC = RUNOUT_STREET_PAUSE_SEC;
+
+/** @deprecated Use RUNOUT_STREET_PAUSE_SEC */
+export const RUNOUT_CARD_STAGGER_SEC = RUNOUT_STREET_PAUSE_SEC;
 
 /** Community card flip animation duration (seconds). */
 export const COMMUNITY_FLIP_DURATION_SEC = 0.4;
@@ -27,6 +33,20 @@ export const HOLE_CARD_DEAL_DURATION_SEC = 0.35;
 
 /** Brief pause after the last community card before showing hand result. */
 export const POST_REVEAL_PAUSE_MS = 400;
+
+/**
+ * Whether the felt should stagger a board length increase.
+ * Mid-join / late hydrate (first paint already has cards, never saw empty) snaps.
+ */
+export function shouldAnimateBoardReveal(
+  prevLength: number,
+  nextLength: number,
+  sawEmptyBoard: boolean
+): boolean {
+  if (nextLength <= prevLength) return false;
+  if (!sawEmptyBoard && prevLength === 0) return false;
+  return true;
+}
 
 /**
  * Schedule (ms from now) when each new board slot should appear.
@@ -41,43 +61,34 @@ export function getBoardRevealSchedule(
 
   const ms = (sec: number) => Math.round(sec * 1000);
 
-  // Full board runout (e.g. preflop all-in): flop one-by-one, pause, turn, river.
+  // Full board runout (e.g. preflop all-in): flop, pause, turn, pause, river.
   if (prevLength === 0 && nextLength === 5) {
+    const flopDone = RUNOUT_FLOP_CARD_STAGGER_SEC * 2;
+    const turnAt = flopDone + RUNOUT_STREET_PAUSE_SEC;
+    const riverAt = turnAt + RUNOUT_STREET_PAUSE_SEC;
     return [
       { slot: 0, delayMs: 0 },
       { slot: 1, delayMs: ms(RUNOUT_FLOP_CARD_STAGGER_SEC) },
       { slot: 2, delayMs: ms(RUNOUT_FLOP_CARD_STAGGER_SEC * 2) },
-      {
-        slot: 3,
-        delayMs: ms(
-          RUNOUT_FLOP_CARD_STAGGER_SEC * 3 + RUNOUT_FLOP_PAUSE_SEC
-        ),
-      },
-      {
-        slot: 4,
-        delayMs: ms(
-          RUNOUT_FLOP_CARD_STAGGER_SEC * 3 +
-            RUNOUT_FLOP_PAUSE_SEC +
-            RUNOUT_CARD_STAGGER_SEC
-        ),
-      },
+      { slot: 3, delayMs: ms(turnAt) },
+      { slot: 4, delayMs: ms(riverAt) },
     ];
   }
 
   // Turn + river runout (board jumps 3 → 5, e.g. flop all-in).
   if (prevLength === 3 && nextLength === 5) {
     return [
-      { slot: 3, delayMs: ms(RUNOUT_STREET_DELAY_SEC) },
+      { slot: 3, delayMs: ms(RUNOUT_STREET_PAUSE_SEC) },
       {
         slot: 4,
-        delayMs: ms(RUNOUT_STREET_DELAY_SEC + RUNOUT_CARD_STAGGER_SEC),
+        delayMs: ms(RUNOUT_STREET_PAUSE_SEC * 2),
       },
     ];
   }
 
   // River-only runout (board jumps 4 → 5, e.g. turn all-in).
   if (prevLength === 4 && nextLength === 5) {
-    return [{ slot: 4, delayMs: ms(RUNOUT_STREET_DELAY_SEC) }];
+    return [{ slot: 4, delayMs: ms(RUNOUT_STREET_PAUSE_SEC) }];
   }
 
   const newCount = nextLength - prevLength;

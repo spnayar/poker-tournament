@@ -8,6 +8,7 @@ import {
   getBoardRevealSchedule,
   getBoardRevealTotalMs,
   HOLE_CARD_DELAY_SEC,
+  shouldAnimateBoardReveal,
 } from "./tableAnimation";
 import { getAvatarUrl } from "@/lib/utils";
 import { lastActionTone } from "@/lib/lastActionStyle";
@@ -506,6 +507,8 @@ export function PokerTable({
   const [visibleBoard, setVisibleBoard] =
     useState<(string | undefined)[]>(emptyBoard);
   const prevBoardRef = useRef<string[]>([]);
+  /** True after this mount has observed an empty board prop (in-hand). */
+  const sawEmptyBoardRef = useRef(false);
   const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
   const [compactSeats, setCompactSeats] = useState(false);
   const seatPositions = layoutSeatsForViewer(
@@ -535,13 +538,22 @@ export function PokerTable({
     const next = board;
 
     if (next.length === 0) {
+      sawEmptyBoardRef.current = true;
       setVisibleBoard(emptyBoard());
       prevBoardRef.current = [];
       onBoardRevealChange?.(false);
       return;
     }
 
-    if (!animateDeal || next.length <= prev.length) {
+    // Hole-card animateDeal is unrelated: mid-hand TABLE_STATE sets it false,
+    // which used to snap all-in runouts (0→5 / 3→5) all at once.
+    if (
+      !shouldAnimateBoardReveal(
+        prev.length,
+        next.length,
+        sawEmptyBoardRef.current
+      )
+    ) {
       setVisibleBoard(padBoard(next));
       prevBoardRef.current = next;
       onBoardRevealChange?.(false);
@@ -574,7 +586,7 @@ export function PokerTable({
       prevBoardRef.current = next;
       onBoardRevealChange?.(false);
     }, totalMs);
-  }, [board, animateDeal, onBoardRevealChange]);
+  }, [board, onBoardRevealChange]);
 
   useEffect(() => {
     return () => {
