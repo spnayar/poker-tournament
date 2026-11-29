@@ -50,18 +50,40 @@ describe("night recap preview writer", () => {
         totalHands: 47,
         winners: [
           {
-            displayName: "Alice",
             gameNumber: 1,
-            payoutCents: 4000,
             buyInCents: 2000,
-            netCents: 2000,
+            places: [
+              {
+                displayName: "Alice",
+                finishPosition: 1,
+                payoutCents: 4000,
+                netCents: 2000,
+              },
+              {
+                displayName: "Bob",
+                finishPosition: 2,
+                payoutCents: 0,
+                netCents: -2000,
+              },
+            ],
           },
           {
-            displayName: "Alice",
             gameNumber: 2,
-            payoutCents: 3000,
             buyInCents: 2000,
-            netCents: 1000,
+            places: [
+              {
+                displayName: "Alice",
+                finishPosition: 1,
+                payoutCents: 3000,
+                netCents: 1000,
+              },
+              {
+                displayName: "Bob",
+                finishPosition: 2,
+                payoutCents: 1000,
+                netCents: -1000,
+              },
+            ],
           },
         ],
         itm: [{ displayName: "Alice", count: 2 }],

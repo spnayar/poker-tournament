@@ -1,7 +1,7 @@
 import type { NightRecapStats } from "@/lib/nightRecap";
 import { formatRankDisplay } from "@/lib/cardDisplay";
 import { formatCents } from "@/lib/utils";
-import { formatSessionLabelShort } from "@/lib/labels";
+import { formatFinishPlace, formatSessionLabelShort } from "@/lib/labels";
 import type { Card } from "@poker/protocol";
 
 function formatChipCount(n: number): string {
@@ -81,56 +81,57 @@ export function NightHighlightsPanel({ stats }: NightHighlightsPanelProps) {
       </p>
 
       {stats.winners.length > 0 && (
-        <ul className="space-y-1 text-sm text-slate-300 mb-3">
-          {stats.winners.map((w) => {
-            if (w.chopped) {
-              const shares = (w.chopShares ?? [])
-                .map((s) => {
-                  const netSign = s.netCents >= 0 ? "+" : "";
-                  return `${s.displayName} ${netSign}${formatCents(s.netCents)} (${formatCents(s.payoutCents)})`;
-                })
-                .join(" · ");
-              return (
-                <li key={`chop-${w.gameNumber}`}>
-                  <span className="text-amber-400 font-medium">
-                    {formatSessionLabelShort(w.gameNumber)}
-                  </span>{" "}
-                  chopped{shares ? ` — ${shares}` : ""}
-                </li>
-              );
-            }
-            const netSign = w.netCents >= 0 ? "+" : "";
-            return (
-              <li key={`win-${w.gameNumber}-${w.displayName}`}>
-                <span className="font-medium text-slate-100">
-                  {w.displayName}
-                </span>{" "}
-                won{" "}
+        <ul className="space-y-3 text-sm text-slate-300 mb-3">
+          {stats.winners.map((w) => (
+            <li key={`game-${w.gameNumber}`}>
+              <p className="mb-1">
                 <span className="text-amber-400 font-medium">
                   {formatSessionLabelShort(w.gameNumber)}
-                </span>
-                ,{" "}
-                <span
-                  className={`font-mono font-semibold ${
-                    w.netCents >= 0 ? "text-emerald-400" : "text-red-400"
-                  }`}
-                >
-                  {netSign}
-                  {formatCents(w.netCents)}
+                  {w.chopped ? " chopped" : ""}
                 </span>{" "}
-                <span className="text-slate-500">
-                  ({formatCents(w.payoutCents)} payout on a{" "}
-                  {formatCents(w.buyInCents)} buy-in)
+                <span className="text-slate-500 text-xs">
+                  {formatCents(w.buyInCents)} buy-in
                 </span>
-              </li>
-            );
-          })}
+              </p>
+              <ul className="space-y-0.5 pl-1">
+                {w.places.map((place) => {
+                  const netSign = place.netCents >= 0 ? "+" : "";
+                  return (
+                    <li
+                      key={`${w.gameNumber}-${place.finishPosition}-${place.displayName}`}
+                      className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5"
+                    >
+                      <span className="text-slate-500 tabular-nums w-8 shrink-0">
+                        {formatFinishPlace(place.finishPosition)}
+                      </span>
+                      <span className="font-medium text-slate-100 min-w-0">
+                        {place.displayName}
+                      </span>
+                      <span
+                        className={`font-mono font-semibold tabular-nums ${
+                          place.netCents >= 0
+                            ? "text-emerald-400"
+                            : "text-red-400"
+                        }`}
+                      >
+                        {netSign}
+                        {formatCents(place.netCents)}
+                      </span>
+                      <span className="text-slate-600 text-xs font-mono">
+                        {formatCents(place.payoutCents)} payout
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </li>
+          ))}
         </ul>
       )}
 
       {stats.itm.length > 0 && (
         <p className="text-xs text-slate-500 mb-3">
-          In the money:{" "}
+          In the money (up after buy-in):{" "}
           {stats.itm
             .map(
               (r) =>
