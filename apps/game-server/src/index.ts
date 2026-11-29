@@ -42,6 +42,7 @@ import {
   secretsEqual,
 } from "@poker/protocol/server";
 import { BlindTimer, type BlindTimerSnapshot } from "./blindTimer";
+import { roomMatchesRunningGame } from "./roomGameMatch";
 
 const bootError = gameServerBootSecretError({
   nodeEnv: process.env.NODE_ENV,
@@ -408,7 +409,12 @@ function buildRoom(
 async function createRoomFromDb(tournamentId: string): Promise<TournamentRoom | null> {
   const tournament = await prisma.tournament.findUnique({
     where: { id: tournamentId },
-    include: { players: { include: { user: true } } },
+    include: {
+      players: {
+        include: { user: true },
+        orderBy: { joinedAt: "asc" },
+      },
+    },
   });
   if (!tournament || tournament.status === "FINISHED") return null;
 
@@ -431,6 +437,7 @@ async function createRoomFromDb(tournamentId: string): Promise<TournamentRoom | 
     blindLevels: getBlindLevelsForTournament(tournament),
   });
 
+  // Join-order seats only — host Randomize / begin reshuffles for this tourney.
   tournament.players.forEach((p, idx) => {
     table.addPlayer(
       idx,
@@ -445,6 +452,15 @@ async function createRoomFromDb(tournamentId: string): Promise<TournamentRoom | 
   const room = buildRoom(table, tournament, runningGame);
   rooms.set(tournamentId, room);
   return room;
+}
+
+/** Drop an in-memory room from a prior game so a new tourney starts clean. */
+function discardStaleRoom(tournamentId: string, room: TournamentRoom): void {
+  clearActionTimer(room);
+  clearAllDisconnectTimers(room);
+  if (rooms.get(tournamentId) === room) {
+    rooms.delete(tournamentId);
+  }
 }
 
 /**
@@ -471,17 +487,22 @@ async function syncSeatIdentitiesFromDb(
 }
 
 async function loadOrCreateRoom(tournamentId: string): Promise<TournamentRoom | null> {
-  const existing = rooms.get(tournamentId);
-  if (existing) {
-    const changed = await syncSeatIdentitiesFromDb(tournamentId, existing);
-    if (changed) {
-      await persistRoom(tournamentId, existing);
-    }
-    return existing;
-  }
-
   const runningGame = await getRunningGame(tournamentId);
   if (!runningGame) return null;
+
+  const existing = rooms.get(tournamentId);
+  if (existing) {
+    if (roomMatchesRunningGame(existing, runningGame)) {
+      const changed = await syncSeatIdentitiesFromDb(tournamentId, existing);
+      if (changed) {
+        await persistRoom(tournamentId, existing);
+      }
+      return existing;
+    }
+    // Prior tourney still in memory (e.g. finishGame racing Play Another) —
+    // never reuse its seats/dealer for the new RUNNING game.
+    discardStaleRoom(tournamentId, existing);
+  }
 
   const snapshotRaw = await redis.get(
     snapshotKey(tournamentId, runningGame.gameNumber)
@@ -991,7 +1012,10 @@ async function finishGame(
   });
 
   await clearGameRedis(tournamentId, room.gameNumber);
-  rooms.delete(tournamentId);
+  // Only drop our room — a newer tourney may already occupy the map.
+  if (rooms.get(tournamentId) === room) {
+    rooms.delete(tournamentId);
+  }
 }
 
 async function teardownTournament(tournamentId: string): Promise<void> {

@@ -168,10 +168,11 @@ function ResultsContent() {
 
   async function startAnother() {
     setActionLoading(true);
+    // Open only — host Randomize seats & dealer on the table for a fresh shuffle.
     const res = await fetch(`/api/tournaments/${id}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "start" }),
+      body: JSON.stringify({ action: "open" }),
     });
     if (res.ok) router.push(`/tournament/${id}/table`);
     setActionLoading(false);
