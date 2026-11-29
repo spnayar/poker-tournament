@@ -97,7 +97,7 @@ export default function DashboardLayoutPreviewPage() {
         <section className="order-2 lg:order-1 min-w-0">
           <PlayStatsPanel playStats={mockStats} ready />
         </section>
-        <section className="order-1 lg:order-2 min-w-0">
+        <section className="order-1 lg:order-2 min-w-0 rounded-xl border border-slate-600 bg-slate-800/80 p-4 sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
             <h2 className="text-xl font-semibold">My Game Nights</h2>
             <div className="flex flex-wrap gap-2">
