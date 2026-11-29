@@ -21,13 +21,18 @@ import {
   emailBody,
   emailCta,
   emailFinePrint,
+  emailTextLink,
   escapeHtml,
 } from "./emailLayout";
 import {
   formatSettleUpMethod,
   SETTLE_UP_DISCLAIMER,
 } from "./settleUp";
-import { formatSessionLabelShort } from "./labels";
+import { formatFinishPlace, formatSessionLabelShort } from "./labels";
+import {
+  CLUB_INSTAGRAM_HANDLE,
+  CLUB_INSTAGRAM_URL,
+} from "./clubContact";
 
 export type NightRecapNamedCount = {
   displayName: string;
@@ -42,25 +47,33 @@ export type NightRecapFlopSeen = {
   dealt: number;
 };
 
-export type NightRecapChopShare = {
+/** One finisher in a tournament — place + ledger P/L after buy-in. */
+export type NightRecapPlace = {
   displayName: string;
+  finishPosition: number;
   payoutCents: number;
+  /** payoutCents − buyInCents for that game. */
   netCents: number;
+};
+
+/** Per finished tournament: every seat's place and net after buy-in. */
+export type NightRecapGameStanding = {
+  gameNumber: number;
+  buyInCents: number;
+  /** Agreed chip chop — no sole winner. */
+  chopped?: boolean;
+  places: NightRecapPlace[];
 };
 
 export type NightRecapStats = {
   tournamentCount: number;
   totalHands: number;
-  winners: {
-    displayName: string;
-    gameNumber: number;
-    payoutCents: number;
-    buyInCents: number;
-    netCents: number;
-    /** Agreed chip chop — no sole winner. */
-    chopped?: boolean;
-    chopShares?: NightRecapChopShare[];
-  }[];
+  /** Finished tournaments with full place + P/L standings. */
+  winners: NightRecapGameStanding[];
+  /**
+   * Profitable cashes only (payout ≥ buy-in for that game), and only for
+   * players who finished the night net ≥ 0. Never lists people who ended down.
+   */
   itm: NightRecapNamedCount[];
   /** Primary pot winners (largest chip share per hand). */
   handsWon: NightRecapNamedCount[];
@@ -92,6 +105,11 @@ export type NightRecapPayload = {
   createUrl: string;
 };
 
+function instagramFollowHtml(): string {
+  const handle = `@${CLUB_INSTAGRAM_HANDLE}`;
+  return `<p style="color:#94a3b8;font-size:13px;margin:0 0 8px;line-height:1.5;">Follow ${emailTextLink(CLUB_INSTAGRAM_URL, handle)} on Instagram</p>`;
+}
+
 export function buildNightRecapHtml(payload: NightRecapPayload): string {
   const settlementHtml = renderSettlementBlock(payload);
   const statsHtml = renderStatsBlock(payload.stats);
@@ -106,6 +124,7 @@ export function buildNightRecapHtml(payload: NightRecapPayload): string {
       settlementHtml,
       statsHtml,
       emailCta(payload.createUrl, "Run your own game night"),
+      instagramFollowHtml(),
       emailFinePrint(SETTLE_UP_DISCLAIMER),
       emailFinePrint(LEDGER_DISCLAIMER),
     ].join("\n    "),
@@ -163,26 +182,20 @@ export function buildNightRecapText(payload: NightRecapPayload): string {
     `Hands dealt: ${payload.stats.totalHands}`
   );
   for (const w of payload.stats.winners) {
-    if (w.chopped) {
-      const shares = (w.chopShares ?? [])
-        .map((s) => {
-          const netSign = s.netCents >= 0 ? "+" : "";
-          return `${s.displayName} ${netSign}${formatCents(s.netCents)} (${formatCents(s.payoutCents)})`;
-        })
-        .join("; ");
+    const header = w.chopped
+      ? `${formatSessionLabelShort(w.gameNumber)} chopped (${formatCents(w.buyInCents)} buy-in)`
+      : `${formatSessionLabelShort(w.gameNumber)} (${formatCents(w.buyInCents)} buy-in)`;
+    lines.push(header);
+    for (const place of w.places) {
+      const netSign = place.netCents >= 0 ? "+" : "";
       lines.push(
-        `${formatSessionLabelShort(w.gameNumber)} chopped${shares ? `: ${shares}` : ""}`
+        `  ${formatFinishPlace(place.finishPosition)} ${place.displayName}: ${netSign}${formatCents(place.netCents)} (payout ${formatCents(place.payoutCents)})`
       );
-      continue;
     }
-    const netSign = w.netCents >= 0 ? "+" : "";
-    lines.push(
-      `${w.displayName} won ${formatSessionLabelShort(w.gameNumber)}, ${netSign}${formatCents(w.netCents)} (${formatCents(w.payoutCents)} payout on a ${formatCents(w.buyInCents)} buy-in)`
-    );
   }
   if (payload.stats.itm.length > 0) {
     lines.push(
-      `ITM: ${payload.stats.itm.map((r) => `${r.displayName}×${r.count}`).join(", ")}`
+      `In the money (up after buy-in): ${payload.stats.itm.map((r) => `${r.displayName}×${r.count}`).join(", ")}`
     );
   }
   if (payload.stats.bestHand) {
@@ -222,6 +235,7 @@ export function buildNightRecapText(payload: NightRecapPayload): string {
   lines.push(
     "",
     `Run your own game night: ${payload.createUrl}`,
+    `Follow @${CLUB_INSTAGRAM_HANDLE} on Instagram: ${CLUB_INSTAGRAM_URL}`,
     SETTLE_UP_DISCLAIMER,
     LEDGER_DISCLAIMER
   );
@@ -319,27 +333,34 @@ function namedCountLine(rows: NightRecapNamedCount[]): string {
     .join(" · ");
 }
 
+function renderGameStandingHtml(game: NightRecapGameStanding): string {
+  const title = game.chopped
+    ? `${escapeHtml(formatSessionLabelShort(game.gameNumber))} chopped`
+    : escapeHtml(formatSessionLabelShort(game.gameNumber));
+  const placeRows = game.places
+    .map((place) => {
+      const netSign = place.netCents >= 0 ? "+" : "";
+      const netColor = place.netCents >= 0 ? "#34d399" : "#f87171";
+      return `<tr>
+          <td style="padding:4px 8px 4px 0;color:#94a3b8;white-space:nowrap;vertical-align:top;">${escapeHtml(formatFinishPlace(place.finishPosition))}</td>
+          <td style="padding:4px 8px 4px 0;color:#e2e8f0;vertical-align:top;">${escapeHtml(place.displayName)}</td>
+          <td style="padding:4px 0;text-align:right;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-weight:600;color:${netColor};vertical-align:top;">${netSign}${escapeHtml(formatCents(place.netCents))}</td>
+          <td style="padding:4px 0 4px 10px;text-align:right;color:#64748b;font-size:12px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;vertical-align:top;">${escapeHtml(formatCents(place.payoutCents))} payout</td>
+        </tr>`;
+    })
+    .join("");
+
+  return `<li style="margin:0 0 14px;list-style:none;">
+      <p style="margin:0 0 6px;"><strong style="color:#fbbf24;">${title}</strong> <span style="color:#64748b;font-size:12px;">${escapeHtml(formatCents(game.buyInCents))} buy-in</span></p>
+      <table style="width:100%;border-collapse:collapse;font-size:13px;margin:0;">${placeRows}</table>
+    </li>`;
+}
+
 function renderStatsBlock(stats: NightRecapStats): string {
   const winnerLines =
     stats.winners.length === 0
       ? `<li>No finished tournaments — just good company.</li>`
-      : stats.winners
-          .map((w) => {
-            if (w.chopped) {
-              const shareHtml = (w.chopShares ?? [])
-                .map((s) => {
-                  const netSign = s.netCents >= 0 ? "+" : "";
-                  const netColor = s.netCents >= 0 ? "#34d399" : "#f87171";
-                  return `<strong style="color:#e2e8f0;">${escapeHtml(s.displayName)}</strong> <span style="color:${netColor};font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-weight:600;">${netSign}${escapeHtml(formatCents(s.netCents))}</span> <span style="color:#94a3b8;">(${escapeHtml(formatCents(s.payoutCents))})</span>`;
-                })
-                .join(" · ");
-              return `<li><strong style="color:#fbbf24;">${escapeHtml(formatSessionLabelShort(w.gameNumber))}</strong> chopped${shareHtml ? ` — ${shareHtml}` : ""}</li>`;
-            }
-            const netSign = w.netCents >= 0 ? "+" : "";
-            const netColor = w.netCents >= 0 ? "#34d399" : "#f87171";
-            return `<li><strong style="color:#e2e8f0;">${escapeHtml(w.displayName)}</strong> won <strong style="color:#fbbf24;">${escapeHtml(formatSessionLabelShort(w.gameNumber))}</strong>, <span style="color:${netColor};font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-weight:600;">${netSign}${escapeHtml(formatCents(w.netCents))}</span> <span style="color:#94a3b8;">(${escapeHtml(formatCents(w.payoutCents))} payout on a ${escapeHtml(formatCents(w.buyInCents))} buy-in)</span></li>`;
-          })
-          .join("");
+      : stats.winners.map(renderGameStandingHtml).join("");
 
   const funFacts: string[] = [];
   if (stats.bestHand) {
@@ -382,7 +403,7 @@ function renderStatsBlock(stats: NightRecapStats): string {
 
   const itmLine =
     stats.itm.length > 0
-      ? `<p style="color:#94a3b8;font-size:13px;margin:12px 0 0;">In the money: ${stats.itm
+      ? `<p style="color:#94a3b8;font-size:13px;margin:12px 0 0;">In the money <span style="color:#64748b;">(up after buy-in)</span>: ${stats.itm
           .map(
             (r) =>
               `${escapeHtml(r.displayName)}${r.count > 1 ? ` (×${r.count})` : ""}`
@@ -404,7 +425,7 @@ function renderStatsBlock(stats: NightRecapStats): string {
         <strong style="color:#e2e8f0;">${stats.tournamentCount}</strong> tournament${stats.tournamentCount === 1 ? "" : "s"}
         · <strong style="color:#e2e8f0;">${stats.totalHands}</strong> hand${stats.totalHands === 1 ? "" : "s"} dealt
       </p>
-      <ul style="margin:0;padding-left:18px;color:#cbd5e1;font-size:14px;line-height:1.6;">
+      <ul style="margin:0;padding:0;color:#cbd5e1;font-size:14px;line-height:1.6;">
         ${winnerLines}
       </ul>
       ${itmLine}
@@ -470,6 +491,41 @@ function buildFlopsSeen(
       b.dealt - a.dealt ||
       a.displayName.localeCompare(b.displayName)
   );
+}
+
+/**
+ * Night "in the money" for recap copy: count non-chop finishes that were
+ * not down after buy-in, and only for players whose night ledger is ≥ 0.
+ */
+export function computeNightItm(opts: {
+  buyInCents: number;
+  ledger: { userId: string; netCents: number }[];
+  games: {
+    chopped?: boolean;
+    results: { userId: string; displayName: string; payoutCents: number }[];
+  }[];
+}): NightRecapNamedCount[] {
+  const nightNetByUserId = new Map(
+    opts.ledger.map((row) => [row.userId, row.netCents] as const)
+  );
+  const itmCounts = new Map<string, NightRecapNamedCount>();
+  for (const g of opts.games) {
+    if (g.chopped) continue;
+    for (const r of g.results) {
+      const netCents = r.payoutCents - opts.buyInCents;
+      if (netCents < 0) continue;
+      if ((nightNetByUserId.get(r.userId) ?? 0) < 0) continue;
+      const existing = itmCounts.get(r.userId);
+      if (existing) existing.count += 1;
+      else {
+        itmCounts.set(r.userId, {
+          displayName: r.displayName,
+          count: 1,
+        });
+      }
+    }
+  }
+  return [...itmCounts.values()].sort((a, b) => b.count - a.count);
 }
 
 /** Merge per-game funStats into night-level highlight fields. */
@@ -616,51 +672,30 @@ export async function buildNightRecapPayload(
   }
 
   const buyInCents = tournament.buyInCents;
-  const winners = tournament.games.map((g) => {
-    if (g.chopped) {
-      return {
-        displayName: "",
-        gameNumber: g.gameNumber,
-        payoutCents: 0,
-        buyInCents,
-        netCents: 0,
-        chopped: true as const,
-        chopShares: g.results
-          .filter((r) => r.payoutCents > 0)
-          .map((r) => ({
-            displayName: r.user.displayName,
-            payoutCents: r.payoutCents,
-            netCents: r.payoutCents - buyInCents,
-          })),
-      };
-    }
-    const winner = g.results.find((r) => r.finishPosition === 1);
-    const payoutCents = winner?.payoutCents ?? 0;
-    return {
-      displayName: winner?.user.displayName ?? "Unknown",
-      gameNumber: g.gameNumber,
-      payoutCents,
-      buyInCents,
-      netCents: payoutCents - buyInCents,
-    };
-  });
+  const winners: NightRecapGameStanding[] = tournament.games.map((g) => ({
+    gameNumber: g.gameNumber,
+    buyInCents,
+    ...(g.chopped ? { chopped: true as const } : {}),
+    places: g.results.map((r) => ({
+      displayName: r.user.displayName,
+      finishPosition: r.finishPosition,
+      payoutCents: r.payoutCents,
+      netCents: r.payoutCents - buyInCents,
+    })),
+  }));
 
-  // ITM = paid places in played-out tournaments only (exclude chop shares).
-  const itmCounts = new Map<string, NightRecapNamedCount>();
-  for (const g of tournament.games) {
-    if (g.chopped) continue;
-    for (const r of g.results) {
-      if (r.payoutCents <= 0) continue;
-      const existing = itmCounts.get(r.userId);
-      if (existing) existing.count += 1;
-      else {
-        itmCounts.set(r.userId, {
-          displayName: r.user.displayName,
-          count: 1,
-        });
-      }
-    }
-  }
+  const itm = computeNightItm({
+    buyInCents,
+    ledger,
+    games: tournament.games.map((g) => ({
+      chopped: g.chopped,
+      results: g.results.map((r) => ({
+        userId: r.userId,
+        displayName: r.user.displayName,
+        payoutCents: r.payoutCents,
+      })),
+    })),
+  });
 
   const nameByUserId = new Map<string, string>();
   for (const p of tournament.players) {
@@ -690,7 +725,7 @@ export async function buildNightRecapPayload(
       tournamentCount: tournament.games.length,
       totalHands: tournament.games.reduce((sum, g) => sum + g.handsPlayed, 0),
       winners,
-      itm: [...itmCounts.values()].sort((a, b) => b.count - a.count),
+      itm,
       ...funFacts,
     },
     createUrl: absoluteAppUrl("/dashboard"),

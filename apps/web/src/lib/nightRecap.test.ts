@@ -3,11 +3,14 @@ import {
   aggregateNightFunFacts,
   buildNightRecapHtml,
   buildNightRecapText,
+  computeNightItm,
   formatCardsPlain,
 } from "./nightRecap";
 import type { NightRecapPayload } from "./nightRecap";
 import { LEDGER_DISCLAIMER } from "./utils";
 import { SETTLE_UP_DISCLAIMER } from "./settleUp";
+import { CLUB_INSTAGRAM_HANDLE, CLUB_INSTAGRAM_URL } from "./clubContact";
+import { formatFinishPlace } from "./labels";
 
 function samplePayload(): NightRecapPayload {
   return {
@@ -50,18 +53,40 @@ function samplePayload(): NightRecapPayload {
       totalHands: 47,
       winners: [
         {
-          displayName: "Alice",
           gameNumber: 1,
-          payoutCents: 4000,
           buyInCents: 2000,
-          netCents: 2000,
+          places: [
+            {
+              displayName: "Alice",
+              finishPosition: 1,
+              payoutCents: 4000,
+              netCents: 2000,
+            },
+            {
+              displayName: "Bob",
+              finishPosition: 2,
+              payoutCents: 0,
+              netCents: -2000,
+            },
+          ],
         },
         {
-          displayName: "Alice",
           gameNumber: 2,
-          payoutCents: 3000,
           buyInCents: 2000,
-          netCents: 1000,
+          places: [
+            {
+              displayName: "Alice",
+              finishPosition: 1,
+              payoutCents: 3000,
+              netCents: 1000,
+            },
+            {
+              displayName: "Bob",
+              finishPosition: 2,
+              payoutCents: 1000,
+              netCents: -1000,
+            },
+          ],
         },
       ],
       itm: [{ displayName: "Alice", count: 2 }],
@@ -108,7 +133,6 @@ describe("night recap email", () => {
     expect(html).toContain("Run your own game night");
     expect(html).toContain(SETTLE_UP_DISCLAIMER);
     expect(html).toContain(LEDGER_DISCLAIMER);
-    // Settlement block appears before highlights
     expect(html.indexOf("Night settlement")).toBeLessThan(
       html.indexOf("Night highlights")
     );
@@ -129,62 +153,85 @@ describe("night recap email", () => {
     );
   });
 
-  it("highlights winner net with payout and buy-in, not stacked gross", () => {
+  it("lists every place with net after buy-in for each game", () => {
     const html = buildNightRecapHtml(samplePayload());
-    expect(html).toContain("Alice");
-    expect(html).toContain("won");
     expect(html).toContain("Tournament #1");
+    expect(html).toContain("1st");
+    expect(html).toContain("2nd");
     expect(html).toContain("+$20.00");
-    expect(html).toContain("$40.00 payout on a $20.00 buy-in");
+    expect(html).toContain("-$20.00");
+    expect(html).toContain("$40.00 payout");
+    expect(html).toContain("$20.00 buy-in");
     expect(html).not.toContain("stacked for");
     const text = buildNightRecapText(samplePayload());
-    expect(text).toContain(
-      "Alice won Tournament #1, +$20.00 ($40.00 payout on a $20.00 buy-in)"
-    );
+    expect(text).toContain("Tournament #1 ($20.00 buy-in)");
+    expect(text).toContain("1st Alice: +$20.00 (payout $40.00)");
+    expect(text).toContain("2nd Bob: -$20.00 (payout $0.00)");
   });
 
-  it("labels chops without a sole winner and keeps ITM separate in copy", () => {
+  it("labels chops and keeps losing cashes out of ITM copy", () => {
     const payload = samplePayload();
     payload.stats.winners = [
       {
-        displayName: "Alice",
         gameNumber: 1,
-        payoutCents: 4000,
         buyInCents: 2000,
-        netCents: 2000,
-      },
-      {
-        displayName: "",
-        gameNumber: 2,
-        payoutCents: 0,
-        buyInCents: 2000,
-        netCents: 0,
-        chopped: true,
-        chopShares: [
+        places: [
+          {
+            displayName: "Alice",
+            finishPosition: 1,
+            payoutCents: 4000,
+            netCents: 2000,
+          },
           {
             displayName: "Bob",
+            finishPosition: 2,
+            payoutCents: 0,
+            netCents: -2000,
+          },
+        ],
+      },
+      {
+        gameNumber: 2,
+        buyInCents: 2000,
+        chopped: true,
+        places: [
+          {
+            displayName: "Bob",
+            finishPosition: 1,
             payoutCents: 2030,
             netCents: 30,
           },
           {
             displayName: "Alice",
+            finishPosition: 2,
             payoutCents: 1970,
             netCents: -30,
           },
         ],
       },
     ];
+    // Bob cashed below buy-in elsewhere / night down — must not appear as ITM.
     payload.stats.itm = [{ displayName: "Alice", count: 1 }];
     const html = buildNightRecapHtml(payload);
     expect(html).toContain("chopped");
     expect(html).toContain("Tournament #2");
-    expect(html).not.toMatch(/Bob<\/strong> won/);
-    expect(html).toContain("In the money: Alice");
-    expect(html).not.toContain("In the money: Alice (×2)");
+    expect(html).toContain("In the money");
+    expect(html).toContain("Alice");
+    expect(html).not.toMatch(/In the money[^<]*Bob/);
     const text = buildNightRecapText(payload);
     expect(text).toContain("Tournament #2 chopped");
-    expect(text).toContain("Bob +$0.30");
+    expect(text).toContain("1st Bob: +$0.30");
     expect(text).not.toContain("Bob won Tournament #2");
+  });
+
+  it("omits night-down players from ITM even if they cashed once", () => {
+    const payload = samplePayload();
+    // Simulate a payload where Bob cashed for less than buy-in and is down overall.
+    payload.stats.itm = [{ displayName: "Alice", count: 2 }];
+    const html = buildNightRecapHtml(payload);
+    expect(html).toContain("In the money");
+    expect(html).toContain("Alice");
+    expect(html).not.toMatch(/In the money[^<]*Bob/);
   });
 
   it("formats negative ledger nets as -$X.XX", () => {
@@ -193,7 +240,7 @@ describe("night recap email", () => {
     expect(html).not.toContain("$-30.00");
   });
 
-  it("builds plain text with pay-outs, fun facts, and CTA", () => {
+  it("builds plain text with pay-outs, fun facts, CTA, and Instagram", () => {
     const text = buildNightRecapText(samplePayload());
     expect(text).toContain("Suggested pay-outs:");
     expect(text).toContain("Bob → Alice: $30.00");
@@ -203,6 +250,16 @@ describe("night recap email", () => {
     expect(text).toContain("Most knockouts: Alice 3, Bob 1");
     expect(text).toContain("Largest pot: 12,400 chips");
     expect(text).toContain("Run your own game night:");
+    expect(text).toContain(
+      `Follow @${CLUB_INSTAGRAM_HANDLE} on Instagram: ${CLUB_INSTAGRAM_URL}`
+    );
+  });
+
+  it("includes Instagram follow CTA in HTML", () => {
+    const html = buildNightRecapHtml(samplePayload());
+    expect(html).toContain(CLUB_INSTAGRAM_URL);
+    expect(html).toContain(`@${CLUB_INSTAGRAM_HANDLE}`);
+    expect(html).toContain("on Instagram");
   });
 
   it("formats showdown cards for email", () => {
@@ -213,6 +270,69 @@ describe("night recap email", () => {
 
   it("renders tens as 10 in email card glyphs", () => {
     expect(formatCardsPlain(["Ts", "Td", "9h"])).toBe("10♠ 10♦ 9♥");
+  });
+});
+
+describe("formatFinishPlace", () => {
+  it("uses English ordinals", () => {
+    expect(formatFinishPlace(1)).toBe("1st");
+    expect(formatFinishPlace(2)).toBe("2nd");
+    expect(formatFinishPlace(3)).toBe("3rd");
+    expect(formatFinishPlace(4)).toBe("4th");
+    expect(formatFinishPlace(11)).toBe("11th");
+    expect(formatFinishPlace(21)).toBe("21st");
+  });
+});
+
+describe("computeNightItm", () => {
+  it("excludes cashes that are down after buy-in and night-down players", () => {
+    const itm = computeNightItm({
+      buyInCents: 2000,
+      ledger: [
+        { userId: "alice", netCents: 3000 },
+        { userId: "bob", netCents: -1000 },
+        { userId: "carol", netCents: 500 },
+      ],
+      games: [
+        {
+          results: [
+            { userId: "alice", displayName: "Alice", payoutCents: 5000 },
+            { userId: "bob", displayName: "Bob", payoutCents: 1500 },
+            { userId: "carol", displayName: "Carol", payoutCents: 500 },
+          ],
+        },
+        {
+          results: [
+            { userId: "carol", displayName: "Carol", payoutCents: 3500 },
+            { userId: "alice", displayName: "Alice", payoutCents: 2000 },
+            { userId: "bob", displayName: "Bob", payoutCents: 500 },
+          ],
+        },
+      ],
+    });
+    // Alice: game1 up, game2 break-even; night up → ×2
+    // Bob: cashed below buy-in / night down → excluded
+    // Carol: game1 down (skip), game2 up + night up → ×1
+    expect(itm).toEqual([
+      { displayName: "Alice", count: 2 },
+      { displayName: "Carol", count: 1 },
+    ]);
+  });
+
+  it("ignores chops for ITM counts", () => {
+    const itm = computeNightItm({
+      buyInCents: 2000,
+      ledger: [{ userId: "alice", netCents: 100 }],
+      games: [
+        {
+          chopped: true,
+          results: [
+            { userId: "alice", displayName: "Alice", payoutCents: 2100 },
+          ],
+        },
+      ],
+    });
+    expect(itm).toEqual([]);
   });
 });
 
