@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  dealPromptButtonLabel,
   dealPromptFooterHint,
   dealPromptToastTitle,
 } from "@/lib/dealNextHand";
@@ -40,6 +41,16 @@ export function DealNextHandBar({
     dealerAway,
   });
   const footerHint = dealPromptFooterHint({ isViewerDealer, dealerName });
+  const buttonLabel = dealPromptButtonLabel({
+    isViewerDealer,
+    dealerName,
+    pending,
+  });
+  const dealAria = pending
+    ? "Dealing next hand"
+    : isViewerDealer
+      ? "Deal next hand"
+      : `Deal next hand for ${dealerName}`;
 
   const toastStyle = {
     left: "var(--table-center-x, 50%)",
@@ -104,12 +115,12 @@ export function DealNextHandBar({
               type="button"
               onClick={onDeal}
               disabled={pending}
-              aria-label={pending ? "Dealing next hand" : "Deal next hand"}
+              aria-label={dealAria}
               className={`px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 rounded-lg font-semibold text-xs text-white whitespace-nowrap disabled:opacity-50 shrink-0 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400/70 ${
                 pending ? "" : "deal-btn-pulse"
               }`}
             >
-              {pending ? "Dealing…" : "Deal"}
+              {buttonLabel}
             </button>
           </>
         ) : (

@@ -2,9 +2,9 @@
  * Between-hand Deal controls. Must stay available even when HAND_RESULT was
  * missed (reconnect) or cleared — phase hand-complete is enough.
  *
- * Only the button seat may deal while available. Host override applies only
- * when that seat is away/skipped (or missing) so the table never soft-locks —
- * never dual live Deal buttons.
+ * The button seat deals while available. The host may always Deal as well
+ * (forgetful button holders, away/skipped dealers, or missing next seat) —
+ * copy must name the real button holder when host ≠ dealer.
  */
 
 export function isAwaitingNextHand(opts: {
@@ -30,17 +30,14 @@ export function canDealNextHand(opts: {
   if (!opts.awaitingNextHand && !opts.awaitingFirstDeal) return false;
   if (opts.mySeatId == null) return false;
 
-  const dealerMissing = opts.nextDealerSeat == null;
-  const hostOverride =
-    opts.isHost && (opts.nextDealerUnavailable || dealerMissing);
-
   // Available button seat deals. Away/skipped button does not keep Deal —
-  // only host override (including when the host is the away dealer).
+  // host override covers that (including when the host is the away dealer).
   if (opts.nextDealerSeat === opts.mySeatId && !opts.nextDealerUnavailable) {
     return true;
   }
 
-  return hostOverride;
+  // Host can always deal for a forgetful / away / missing button holder.
+  return opts.isHost;
 }
 
 export function shouldShowDealNextBar(opts: {
@@ -86,4 +83,15 @@ export function dealPromptFooterHint(opts: {
 }): string {
   if (opts.isViewerDealer) return "Your button — deal when ready.";
   return `${opts.dealerName} has the button — you can Deal for them.`;
+}
+
+/** Deal button label — names the button holder when host is dealing for them. */
+export function dealPromptButtonLabel(opts: {
+  isViewerDealer: boolean;
+  dealerName: string;
+  pending: boolean;
+}): string {
+  if (opts.pending) return "Dealing…";
+  if (opts.isViewerDealer) return "Deal";
+  return `Deal for ${opts.dealerName}`;
 }
