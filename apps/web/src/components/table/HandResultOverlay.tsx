@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { PlayingCard } from "./PlayingCard";
 import {
@@ -24,6 +24,8 @@ const WINNER_ENTER_MS = 350;
 interface HandResultOverlayProps {
   result: HandResult;
   shownCards: ShownHand[];
+  /** Between-hands Deal CTA stacked under the winner panel. */
+  dealSlot?: ReactNode;
 }
 
 function ChipBurst({
@@ -115,6 +117,7 @@ export function HandWinnerChipBurst({
 export function HandResultOverlay({
   result,
   shownCards,
+  dealSlot,
 }: HandResultOverlayProps) {
   const winners = useMemo(
     () => aggregateWinners(result, shownCards),
@@ -143,103 +146,104 @@ export function HandResultOverlay({
         aria-atomic="true"
       >
         <div
-          className={`table-chrome table-chrome-amber w-full rounded-lg px-3 py-2.5 sm:px-4 sm:py-3 shadow-[0_12px_40px_rgba(0,0,0,0.55)] !bg-slate-950/95 ${
+          className={`flex flex-col items-stretch gap-2 w-full ${
             fiveCard
               ? "max-w-[21rem] sm:max-w-md"
               : "max-w-[17.5rem] sm:max-w-sm"
           }`}
         >
-          <div className="flex items-start gap-2.5 sm:gap-3">
-            <img
-              src={getAvatarUrl(primary.displayName, primary.avatarUrl)}
-              alt=""
-              className="w-11 h-11 sm:w-12 sm:h-12 rounded-full border-2 border-amber-400 shadow-md shrink-0"
-            />
+          <div className="table-chrome table-chrome-amber w-full rounded-lg px-3 py-2.5 sm:px-4 sm:py-3 shadow-[0_12px_40px_rgba(0,0,0,0.55)] !bg-slate-950/95">
+            <div className="flex items-start gap-2.5 sm:gap-3">
+              <img
+                src={getAvatarUrl(primary.displayName, primary.avatarUrl)}
+                alt=""
+                className="w-11 h-11 sm:w-12 sm:h-12 rounded-full border-2 border-amber-400 shadow-md shrink-0"
+              />
 
-            <div className="flex-1 min-w-0 text-left">
-              <h2 className="text-base sm:text-lg font-bold text-slate-50 leading-tight">
-                {winnerHeadline(primary, multi)}
-              </h2>
-              <p className="text-amber-300 text-sm sm:text-base font-semibold font-mono tabular-nums mt-0.5">
-                +{primary.amount.toLocaleString()} chips
-              </p>
-              <p
-                className={`text-sm sm:text-[0.95rem] leading-snug mt-1 ${
-                  primary.wonByFold && displayCards.length === 0
-                    ? "text-slate-300"
-                    : "text-emerald-300 font-medium"
-                }`}
-              >
-                {detail}
-              </p>
-            </div>
-          </div>
-
-          {displayCards.length > 0 ? (
-            <div className="mt-2.5 flex justify-center">
-              <div
-                className={`flex ${
-                  fiveCard
-                    ? "gap-1 sm:gap-1.5"
-                    : "gap-1.5 sm:gap-2"
-                }`}
-                aria-label="Winning hand"
-              >
-                {displayCards.map((card, i) => (
-                  <PlayingCard
-                    key={`${card}-${i}`}
-                    card={card}
-                    delay={0}
-                    animateDeal={false}
-                    className={
-                      fiveCard
-                        ? "scale-[0.88] sm:scale-95 origin-center"
-                        : undefined
-                    }
-                  />
-                ))}
+              <div className="flex-1 min-w-0 text-left">
+                <h2 className="text-base sm:text-lg font-bold text-slate-50 leading-tight">
+                  {winnerHeadline(primary, multi)}
+                </h2>
+                <p className="text-amber-300 text-sm sm:text-base font-semibold font-mono tabular-nums mt-0.5">
+                  +{primary.amount.toLocaleString()} chips
+                </p>
+                <p
+                  className={`text-sm sm:text-[0.95rem] leading-snug mt-1 ${
+                    primary.wonByFold && displayCards.length === 0
+                      ? "text-slate-300"
+                      : "text-emerald-300 font-medium"
+                  }`}
+                >
+                  {detail}
+                </p>
               </div>
             </div>
-          ) : null}
 
-          {multi ? (
-            <div className="border-t border-slate-700/80 pt-2 mt-2.5 space-y-1">
-              {winners.slice(1).map((w) => {
-                const otherCards = winnerDisplayCards(w);
-                return (
-                  <div
-                    key={w.seatId}
-                    className="flex items-center justify-between gap-2 text-xs"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <p className="text-slate-200 font-medium truncate">
-                        {w.displayName}
-                        <span className="text-amber-300/90 font-mono tabular-nums">
-                          {" "}
-                          +{w.amount.toLocaleString()}
-                        </span>
-                      </p>
-                      <p className="text-slate-400 truncate">
-                        {winnerDetail(w)}
-                      </p>
-                    </div>
-                    {otherCards.length > 0 ? (
-                      <div className="shrink-0 flex gap-0.5 scale-[0.48] sm:scale-[0.55] origin-right">
-                        {otherCards.map((card, i) => (
-                          <PlayingCard
-                            key={`${w.seatId}-${card}-${i}`}
-                            card={card}
-                            delay={0}
-                            animateDeal={false}
-                          />
-                        ))}
+            {displayCards.length > 0 ? (
+              <div className="mt-2.5 flex justify-center">
+                <div
+                  className={`flex ${
+                    fiveCard ? "gap-1 sm:gap-1.5" : "gap-1.5 sm:gap-2"
+                  }`}
+                  aria-label="Winning hand"
+                >
+                  {displayCards.map((card, i) => (
+                    <PlayingCard
+                      key={`${card}-${i}`}
+                      card={card}
+                      delay={0}
+                      animateDeal={false}
+                      className={
+                        fiveCard
+                          ? "scale-[0.88] sm:scale-95 origin-center"
+                          : undefined
+                      }
+                    />
+                  ))}
+                </div>
+              </div>
+            ) : null}
+
+            {multi ? (
+              <div className="border-t border-slate-700/80 pt-2 mt-2.5 space-y-1">
+                {winners.slice(1).map((w) => {
+                  const otherCards = winnerDisplayCards(w);
+                  return (
+                    <div
+                      key={w.seatId}
+                      className="flex items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="text-slate-200 font-medium truncate">
+                          {w.displayName}
+                          <span className="text-amber-300/90 font-mono tabular-nums">
+                            {" "}
+                            +{w.amount.toLocaleString()}
+                          </span>
+                        </p>
+                        <p className="text-slate-400 truncate">
+                          {winnerDetail(w)}
+                        </p>
                       </div>
-                    ) : null}
-                  </div>
-                );
-              })}
-            </div>
-          ) : null}
+                      {otherCards.length > 0 ? (
+                        <div className="shrink-0 flex gap-0.5 scale-[0.48] sm:scale-[0.55] origin-right">
+                          {otherCards.map((card, i) => (
+                            <PlayingCard
+                              key={`${w.seatId}-${card}-${i}`}
+                              card={card}
+                              delay={0}
+                              animateDeal={false}
+                            />
+                          ))}
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </div>
+            ) : null}
+          </div>
+          {dealSlot ? <div className="w-full">{dealSlot}</div> : null}
         </div>
       </motion.div>
     </AnimatePresence>
