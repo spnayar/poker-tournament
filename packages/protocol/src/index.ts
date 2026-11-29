@@ -39,6 +39,11 @@ export const SeatPublicSchema = z.object({
   allIn: z.boolean(),
   /** Busted (0 chips) — stays seated watching; no more cards or actions. */
   eliminated: z.boolean().optional().default(false),
+  /**
+   * Joined mid-tournament: seated with no chips, not dealt this game;
+   * auto-seated with a full stack when the next tournament opens.
+   */
+  awaitingNextTournament: z.boolean().optional().default(false),
   /** Host/AFK sit-out: still posts blinds, auto check/fold when facing action. */
   skipped: z.boolean(),
   /** True while the player's live socket is gone (disconnected / dropped). */
@@ -401,6 +406,27 @@ export type PaidPlaceCount = 1 | 2 | 3;
 export function defaultPayoutPercents(placeCount = 3): number[] {
   const n = Math.min(Math.max(Math.trunc(placeCount) || 3, 1), 3);
   return [...DEFAULT_PAYOUT_PERCENTS_BY_PLACES[n]!];
+}
+
+/**
+ * Before a tournament starts: if paid places exceed headcount, switch to the
+ * default split for that headcount (1→100, 2→80/20, 3+→keep or 70/20/10).
+ * Otherwise keep the host's configured percents.
+ */
+export function payoutPercentsForHeadcount(
+  stored: number[] | null | undefined,
+  playerCount: number
+): number[] {
+  const count = Math.max(0, Math.trunc(playerCount) || 0);
+  if (count <= 0) return [];
+  const current =
+    stored?.filter((n) => Number.isFinite(n) && n > 0) ??
+    defaultPayoutPercents();
+  if (current.length === 0) return defaultPayoutPercents(Math.min(count, 3));
+  if (paidPlaceCount(current) > count) {
+    return defaultPayoutPercents(Math.min(count, 3));
+  }
+  return current;
 }
 
 /** How many paying places a host split uses (blank/zero percents do not count). */

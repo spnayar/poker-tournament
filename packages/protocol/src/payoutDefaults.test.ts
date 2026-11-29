@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   defaultPayoutPercents,
   paidPlaceCount,
+  payoutPercentsForHeadcount,
   payoutPercentsToFormFields,
   resolveHostPayoutPercents,
 } from "./index";
@@ -36,6 +37,18 @@ describe("paidPlaceCount", () => {
     expect(paidPlaceCount([80, 20])).toBe(2);
     expect(paidPlaceCount([70, 20, 10])).toBe(3);
     expect(paidPlaceCount([100])).toBe(1);
+  });
+});
+
+describe("payoutPercentsForHeadcount", () => {
+  it("keeps a host split when headcount still covers paid places", () => {
+    expect(payoutPercentsForHeadcount([70, 20, 10], 4)).toEqual([70, 20, 10]);
+    expect(payoutPercentsForHeadcount([80, 20], 2)).toEqual([80, 20]);
+  });
+
+  it("falls back to headcount defaults when paid places exceed players", () => {
+    expect(payoutPercentsForHeadcount([70, 20, 10], 2)).toEqual([80, 20]);
+    expect(payoutPercentsForHeadcount([80, 20], 1)).toEqual([100]);
   });
 });
 

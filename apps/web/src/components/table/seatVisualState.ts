@@ -1,13 +1,15 @@
 /** Seat hand-participation visuals on the felt (not Away connectivity). */
 
-export type SeatVisualKind = "out" | "folded" | "away" | "live";
+export type SeatVisualKind = "out" | "next" | "folded" | "away" | "live";
 
 export function seatVisualKind(seat: {
   folded: boolean;
   skipped: boolean;
   away?: boolean;
   eliminated?: boolean;
+  awaitingNextTournament?: boolean;
 }): SeatVisualKind {
+  if (seat.awaitingNextTournament) return "next";
   if (seat.eliminated) return "out";
   if (seat.folded) return "folded";
   if (seat.skipped || seat.away) return "away";
@@ -18,7 +20,9 @@ export function seatVisualKind(seat: {
 export function showSeatHoleCards(seat: {
   folded: boolean;
   eliminated?: boolean;
+  awaitingNextTournament?: boolean;
 }): boolean {
+  if (seat.awaitingNextTournament) return false;
   return !seat.folded && seat.eliminated !== true;
 }
 
@@ -33,6 +37,7 @@ export type OpponentHolePresentation = "hidden" | "tucked-backs" | "fan-reveal";
 export function opponentHolePresentation(opts: {
   folded: boolean;
   eliminated?: boolean;
+  awaitingNextTournament?: boolean;
   revealHoleCards: boolean;
   showCards: boolean;
 }): OpponentHolePresentation {

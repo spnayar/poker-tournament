@@ -122,6 +122,11 @@ interface TournamentRoom {
    */
   hostClearedAway: Set<string>;
   seatByUserId: Map<string, number>;
+  /**
+   * Users who bought into this tournament (ledger). Mid-hand joiners sit with
+   * 0 chips and are omitted until the next tourney opens.
+   */
+  paidUserIds: Set<string>;
   buyInCents: number;
   gameId: string;
   gameNumber: number;
@@ -140,6 +145,15 @@ interface TournamentRoom {
   actionTimerGeneration: number;
   disconnectTimers: Map<string, ReturnType<typeof setTimeout>>;
   syncSeq: number;
+}
+
+function paidUserIdsFromTable(table: TableEngine): Set<string> {
+  return new Set(
+    table
+      .getPublicState()
+      .seats.filter((s) => !s.awaitingNextTournament)
+      .map((s) => s.userId)
+  );
 }
 
 const rooms = new Map<string, TournamentRoom>();
@@ -387,6 +401,7 @@ function buildRoom(
     seenPlayers: new Set(),
     hostClearedAway: new Set(),
     seatByUserId: buildSeatMap(table),
+    paidUserIds: paidUserIdsFromTable(table),
     buyInCents: tournament.buyInCents,
     gameId: game.id,
     gameNumber: game.gameNumber,
@@ -803,6 +818,14 @@ function preDealJoinOpen(room: TournamentRoom): boolean {
   );
 }
 
+/** Open seat exists — pre-deal gets chips; mid-hand sits with 0 until next tourney. */
+function lateJoinSeatAvailable(
+  room: TournamentRoom,
+  maxPlayers: number
+): boolean {
+  return room.table.findOpenSeat(maxPlayers) !== null;
+}
+
 async function seatLateJoiner(opts: {
   tournamentId: string;
   room: TournamentRoom;
@@ -814,7 +837,6 @@ async function seatLateJoiner(opts: {
   if (room.seatByUserId.has(userId) || room.table.hasPlayer(userId)) {
     return room.seatByUserId.get(userId) ?? null;
   }
-  if (!preDealJoinOpen(room)) return null;
 
   const tournament = await prisma.tournament.findUnique({
     where: { id: tournamentId },
@@ -825,17 +847,48 @@ async function seatLateJoiner(opts: {
   const seatId = room.table.findOpenSeat(tournament.maxPlayers);
   if (seatId === null) return null;
 
+  const joinBeforeStart = preDealJoinOpen(room);
   room.table.addPlayer(
     seatId,
     userId,
     displayName,
     avatarUrl,
-    tournament.startingChips
+    joinBeforeStart ? tournament.startingChips : 0,
+    joinBeforeStart ? undefined : { awaitingNextTournament: true }
   );
   room.seatByUserId.set(userId, seatId);
+  if (joinBeforeStart) {
+    room.paidUserIds.add(userId);
+  }
   await persistRoom(tournamentId, room);
   syncPlayerState(room, tournamentId);
   return seatId;
+}
+
+async function unseatPlayer(
+  tournamentId: string,
+  userId: string
+): Promise<boolean> {
+  const room = rooms.get(tournamentId);
+  if (!room) return false;
+  if (!room.table.removePlayer(userId)) return false;
+  room.seatByUserId.delete(userId);
+  room.paidUserIds.delete(userId);
+  room.seenPlayers.delete(userId);
+  room.hostClearedAway.delete(userId);
+  clearDisconnectTimer(room, userId);
+  const socketId = room.playerSockets.get(userId);
+  if (socketId) {
+    room.playerSockets.delete(userId);
+    const sock = io.sockets.sockets.get(socketId);
+    if (sock) {
+      sock.data.tournamentId = undefined;
+      void sock.leave(`tournament:${tournamentId}`);
+    }
+  }
+  await persistRoom(tournamentId, room);
+  syncPlayerState(room, tournamentId);
+  return true;
 }
 
 async function clearGameRedis(tournamentId: string, gameNumber: number): Promise<void> {
@@ -855,7 +908,7 @@ async function finishGame(
 
   const tournament = await prisma.tournament.findUnique({
     where: { id: tournamentId },
-    select: { hostUserId: true },
+    select: { hostUserId: true, payoutPercents: true },
   });
 
   const players = await prisma.tournamentPlayer.findMany({
@@ -863,8 +916,12 @@ async function finishGame(
     include: { user: true },
   });
 
-  const playerCount = players.length;
+  // Mid-hand joiners are on the night roster but not in this tourney's pool.
+  const participants = players.filter((p) => room.paidUserIds.has(p.userId));
+  const playerCount = participants.length;
   const prizePool = room.buyInCents * playerCount;
+  const payoutPercents = (tournament?.payoutPercents as number[] | null) ??
+    room.payoutPercents;
 
   const userById = new Map(
     players.map((p) => [
@@ -900,7 +957,7 @@ async function finishGame(
         payoutCents,
         chipCount: chipByUser.get(userId) ?? 0,
       })),
-      eliminated: players
+      eliminated: participants
         .filter((player) => !chopShares.has(player.userId))
         .map((player) => ({
           userId: player.userId,
@@ -920,14 +977,14 @@ async function finishGame(
   } else {
     const payoutAmounts = computePayoutsFromPercents(
       prizePool,
-      room.payoutPercents,
+      payoutPercents,
       playerCount
     );
-    const ranked = players.map((p) => {
+    const ranked = participants.map((p) => {
       const seatId = room.seatByUserId.get(p.userId);
       let position =
         seatId !== undefined ? room.table.getFinishPosition(seatId) : 0;
-      if (position === 0) position = players.length;
+      if (position === 0) position = participants.length;
       const user = userById.get(p.userId);
       return {
         userId: p.userId,
@@ -1230,14 +1287,60 @@ app.get("/tournaments/:id/join-window", requireGameServerSecret, async (req, res
   }
   const room = await loadOrCreateRoom(id);
   if (!room) {
-    res.json({ canJoin: false, seatingReady: false });
+    res.json({ canJoin: false, seatingReady: false, preDeal: false });
     return;
   }
+  const tournament = await prisma.tournament.findUnique({
+    where: { id },
+    select: { maxPlayers: true },
+  });
+  const maxPlayers = tournament?.maxPlayers ?? 9;
+  const preDeal = preDealJoinOpen(room);
   res.json({
-    canJoin: preDealJoinOpen(room),
+    canJoin: lateJoinSeatAvailable(room, maxPlayers),
     seatingReady: room.table.isSeatingReady(),
+    preDeal,
   });
 });
+
+app.post(
+  "/tournaments/:id/unseat",
+  requireGameServerSecret,
+  async (req, res) => {
+    const id = req.params.id;
+    if (typeof id !== "string") {
+      res.status(400).json({ error: "Invalid id" });
+      return;
+    }
+    const userId =
+      typeof req.body?.userId === "string" ? req.body.userId : null;
+    if (!userId) {
+      res.status(400).json({ error: "userId required" });
+      return;
+    }
+    const room = rooms.get(id);
+    if (!room) {
+      res.json({ ok: true, seated: false });
+      return;
+    }
+    if (!preDealJoinOpen(room)) {
+      // Between hands of a started tourney: only mid-join sitters may leave.
+      const seatId = room.seatByUserId.get(userId);
+      const seat =
+        seatId !== undefined
+          ? room.table.getPublicState().seats.find((s) => s.seatId === seatId)
+          : undefined;
+      if (!seat?.awaitingNextTournament) {
+        res.status(400).json({
+          error: "Cannot remove a player after this tournament has started",
+        });
+        return;
+      }
+    }
+    const ok = await unseatPlayer(id, userId);
+    res.json({ ok: true, seated: ok });
+  }
+);
 
 app.delete("/tournaments/:id", requireGameServerSecret, async (req, res) => {
   const id = req.params.id;

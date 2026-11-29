@@ -65,6 +65,11 @@ export interface TablePlayer {
   totalBet: number;
   hasActed: boolean;
   eliminated: boolean;
+  /**
+   * Mid-tournament joiner: seated with 0 chips, not dealt this game.
+   * Next tournament createRoomFromDb seats them with a full stack.
+   */
+  awaitingNextTournament: boolean;
   lastAction: string | null;
   /** Sit-out: still dealt/blinds; auto check or fold when action lands. */
   skipped: boolean;
@@ -141,14 +146,16 @@ export class TableEngine {
     userId: string,
     displayName: string,
     avatarUrl: string | null,
-    chips: number
+    chips: number,
+    opts?: { awaitingNextTournament?: boolean }
   ): void {
+    const awaitingNextTournament = opts?.awaitingNextTournament === true;
     this.players.set(seatId, {
       seatId,
       userId,
       displayName,
       avatarUrl,
-      chips,
+      chips: awaitingNextTournament ? 0 : chips,
       holeCards: [],
       folded: false,
       allIn: false,
@@ -156,10 +163,24 @@ export class TableEngine {
       totalBet: 0,
       hasActed: false,
       eliminated: false,
+      awaitingNextTournament,
       lastAction: null,
       skipped: false,
       skipReason: null,
     });
+  }
+
+  /** Host remove / leave before the next tournament starts. */
+  removePlayer(userId: string): boolean {
+    for (const [seatId, player] of this.players) {
+      if (player.userId !== userId) continue;
+      this.players.delete(seatId);
+      if (this.currentActorSeat === seatId) this.currentActorSeat = null;
+      this.eliminationOrder = this.eliminationOrder.filter((id) => id !== seatId);
+      this.emitState();
+      return true;
+    }
+    return false;
   }
 
   /**
@@ -428,6 +449,7 @@ export class TableEngine {
         {
           ...p,
           holeCards: [...p.holeCards],
+          awaitingNextTournament: p.awaitingNextTournament ?? false,
           skipped: p.skipped ?? false,
           skipReason: p.skipReason ?? (p.skipped ? "host" : null),
         },
@@ -547,14 +569,18 @@ export class TableEngine {
 
   private getActiveSeats(): number[] {
     return [...this.players.values()]
-      .filter((p) => !p.eliminated && p.chips > 0)
+      .filter(
+        (p) => !p.eliminated && !p.awaitingNextTournament && p.chips > 0
+      )
       .map((p) => p.seatId)
       .sort((a, b) => a - b);
   }
 
   private getHandSeats(): number[] {
     return [...this.players.values()]
-      .filter((p) => !p.eliminated && !p.folded)
+      .filter(
+        (p) => !p.eliminated && !p.awaitingNextTournament && !p.folded
+      )
       .map((p) => p.seatId)
       .sort((a, b) => a - b);
   }
@@ -1481,6 +1507,8 @@ export class TableEngine {
   private checkEliminations(): number[] {
     const newlyEliminated: number[] = [];
     for (const p of this.players.values()) {
+      // Mid-join sitters wait for the next tourney — not busted this game.
+      if (p.awaitingNextTournament) continue;
       if (!p.eliminated && p.chips === 0) {
         p.eliminated = true;
         p.allIn = false;
@@ -1697,7 +1725,7 @@ export class TableEngine {
     const { dealer: dealerSeat, sb: sbSeat, bb: bbSeat } =
       this.getDisplayBlindRoles();
 
-    // Busted players stay in seats as Out watchers (no deal/blinds/action).
+    // Busted / mid-join sitters stay seated watching (no deal/blinds/action).
     return [...this.players.values()].map((p) => ({
       seatId: p.seatId,
       userId: p.userId,
@@ -1709,10 +1737,20 @@ export class TableEngine {
       folded: p.folded,
       allIn: p.allIn,
       eliminated: p.eliminated,
+      awaitingNextTournament: p.awaitingNextTournament,
       skipped: p.skipped,
-      isDealer: !p.eliminated && p.seatId === dealerSeat,
-      isSmallBlind: !p.eliminated && p.seatId === sbSeat,
-      isBigBlind: !p.eliminated && p.seatId === bbSeat,
+      isDealer:
+        !p.eliminated &&
+        !p.awaitingNextTournament &&
+        p.seatId === dealerSeat,
+      isSmallBlind:
+        !p.eliminated &&
+        !p.awaitingNextTournament &&
+        p.seatId === sbSeat,
+      isBigBlind:
+        !p.eliminated &&
+        !p.awaitingNextTournament &&
+        p.seatId === bbSeat,
       lastAction: p.lastAction,
       away: false,
       skipReason: p.skipReason,
