@@ -684,7 +684,11 @@ export class TableEngine {
     }
   }
 
-  private logAction(seatId: number, action: string): void {
+  private logAction(
+    seatId: number,
+    action: string,
+    cards?: Card[]
+  ): void {
     const player = this.players.get(seatId);
     if (!player) return;
     player.lastAction = action;
@@ -696,6 +700,7 @@ export class TableEngine {
       action,
       street: this.phase,
       handNumber: this.handNumber,
+      ...(cards && cards.length > 0 ? { cards: [...cards] } : {}),
     });
     if (this.actionLog.length > 400) {
       this.actionLog.splice(0, this.actionLog.length - 400);
@@ -1354,7 +1359,8 @@ export class TableEngine {
       ],
     };
 
-    this.logAction(seatId, "Shows");
+    // Public after optional show — include hole cards on the action log entry.
+    this.logAction(seatId, "Shows", holeCards);
     this.pendingEvents.push({ type: "cardsShown", payload: shown });
     this.emitState();
     return true;

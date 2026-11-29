@@ -942,6 +942,12 @@ describe("TableEngine", () => {
     expect(payload.seatId).toBe(winnerSeat);
     expect(payload.holeCards).toEqual(holeBefore);
 
+    const showsEntry = table
+      .getPublicState()
+      .actionLog.find((e) => e.action === "Shows" && e.seatId === winnerSeat);
+    expect(showsEntry).toBeDefined();
+    expect(showsEntry!.cards).toEqual(holeBefore);
+
     // Still hand-complete — next deal is not blocked.
     expect(table.getPublicState().phase).toBe("hand-complete");
     expect(table.startHand()).toBe(true);
