@@ -151,7 +151,7 @@ export function PlayerSeat({
   }, [menuOpen, hostControl]);
 
   // Hero: pod above, hole cards on the felt bottom pin (must not cover the board).
-  // Opponents: peek face-down backs *behind* the avatar (never over it — F3);
+  // Opponents: mid-hand backs sit beside the avatar (never over the face — F3);
   // only fan a full row at showdown. Still faceDown / undefined until reveal.
   const opponentHoles = isMe
     ? null
@@ -193,22 +193,25 @@ export function PlayerSeat({
       </div>
     );
 
-  // Mid-hand opponent indicator: small backs behind the avatar so avatarUrl /
-  // DiceBear stays the seat face until showdown (QA F3).
+  // Mid-hand opponent indicator: small backs sit left of the avatar so the face
+  // stays fully visible and action labels above the pod stay readable. Prior
+  // tuck-under + z-index still overlapped the face; Framer rotateY deal motion
+  // could also composite above the img. No deal anim here.
   const tuckedOpponentCards =
     opponentHoles === "tucked-backs" && cardsToShow.length > 0 ? (
       <div
-        className="pointer-events-none absolute -bottom-1.5 left-1/2 z-0 flex -translate-x-1/2 gap-px scale-[0.34] origin-bottom"
+        className="pointer-events-none absolute right-full top-1/2 z-0 mr-0.5 flex -translate-y-1/2 -rotate-6 gap-px scale-[0.26] origin-right"
         aria-hidden
         data-seat-cards="live"
+        data-seat-cards-placement="beside-avatar"
       >
         {cardsToShow.map((card, i) => (
           <PlayingCard
             key={i}
             card={card}
             faceDown
-            delay={i * HOLE_CARD_DELAY_SEC}
-            animateDeal={animateDeal}
+            delay={0}
+            animateDeal={false}
           />
         ))}
       </div>
@@ -238,8 +241,9 @@ export function PlayerSeat({
           />
         ) : null}
 
-        <div className="relative shrink-0 overflow-visible">
-          {/* Avatar stays above tucked backs so mid-hand seats never look like card backs. */}
+        <div className="relative isolate shrink-0 overflow-visible">
+          {/* Backs paint first / under; avatar z-10 stays the seat face mid-hand. */}
+          {tuckedOpponentCards}
           <img
             src={getAvatarUrl(seat.displayName, seat.avatarUrl)}
             alt=""
@@ -255,7 +259,6 @@ export function PlayerSeat({
                       : "border-slate-500"
             }`}
           />
-          {tuckedOpponentCards}
           {statusBadge === "out" ? (
             <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 z-20 px-1 py-px rounded text-[8px] font-bold text-slate-950 whitespace-nowrap bg-slate-300">
               Out
