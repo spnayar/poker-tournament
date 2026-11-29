@@ -510,12 +510,19 @@ export function ZoomMirrorProvider({
   }, [joinAsPublisher, leaveSdk, onSpeakingUserIds, socket, tournamentId]);
 
   // Publisher: relay JPEG snapshots to opted-in viewers.
+  // Keep last-good JPEGs so a brief blit miss does not clear viewers back to
+  // "Waiting for shared faces…".
   useEffect(() => {
     if (!joined || role !== "publisher" || !socket?.connected) return;
+    const lastGood = new Map<
+      number,
+      { displayName: string; jpegDataUrl: string }
+    >();
     const id = window.setInterval(() => {
       const root = rootRef.current;
       const current = facesRef.current;
       if (!current.length) {
+        lastGood.clear();
         socket.emit(ClientEvents.ZOOM_FACES_FRAMES, {
           tournamentId,
           seq: ++relaySeqRef.current,
@@ -524,21 +531,37 @@ export function ZoomMirrorProvider({
         });
         return;
       }
+      const liveIds = new Set(current.map((f) => f.userId));
+      for (const id of [...lastGood.keys()]) {
+        if (!liveIds.has(id)) lastGood.delete(id);
+      }
       const facesPayload = [];
       for (const face of current) {
         const jpeg = captureFaceJpeg(
           root,
           face.displayName,
           FACE_JPEG_W,
-          FACE_JPEG_H
+          FACE_JPEG_H,
+          0.55,
+          face.userId
         );
-        if (!jpeg) continue;
+        if (jpeg) {
+          lastGood.set(face.userId, {
+            displayName: face.displayName,
+            jpegDataUrl: jpeg,
+          });
+        }
+        const cached = lastGood.get(face.userId);
+        if (!cached) continue;
         facesPayload.push({
           userId: face.userId,
           displayName: face.displayName,
-          jpegDataUrl: jpeg,
+          jpegDataUrl: cached.jpegDataUrl,
         });
       }
+      // Skip empty emits while roster is non-empty — avoids wiping viewers
+      // during the first seconds before Component View attaches canvases.
+      if (!facesPayload.length) return;
       socket.emit(ClientEvents.ZOOM_FACES_FRAMES, {
         tournamentId,
         seq: ++relaySeqRef.current,
@@ -737,7 +760,12 @@ function ZoomFaceTile({
     if (!canvas) return;
     canvas.width = FACE_JPEG_W;
     canvas.height = FACE_JPEG_H;
-    const handle = startFaceBlit(sdkRoot, face.displayName, canvas);
+    const handle = startFaceBlit(
+      sdkRoot,
+      face.displayName,
+      canvas,
+      face.userId
+    );
     return () => handle.stop();
   }, [face.displayName, face.userId, mode, sdkRoot]);
 
