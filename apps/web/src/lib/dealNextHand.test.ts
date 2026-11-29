@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   canDealNextHand,
+  dealPromptFooterHint,
+  dealPromptToastTitle,
   isAwaitingNextHand,
+  isViewerNextDealer,
   shouldShowDealNextBar,
 } from "./dealNextHand";
 
@@ -152,5 +155,58 @@ describe("dealNextHand gates", () => {
         isHost: false,
       })
     ).toBe(true);
+  });
+
+  it("detects when the viewer is the next button seat", () => {
+    expect(
+      isViewerNextDealer({ mySeatId: 2, nextDealerSeat: 2 })
+    ).toBe(true);
+    expect(
+      isViewerNextDealer({ mySeatId: 0, nextDealerSeat: 2 })
+    ).toBe(false);
+    expect(
+      isViewerNextDealer({ mySeatId: 0, nextDealerSeat: null })
+    ).toBe(false);
+  });
+});
+
+describe("deal prompt copy", () => {
+  it("uses your-turn copy when the viewer is the button", () => {
+    expect(
+      dealPromptToastTitle({
+        isViewerDealer: true,
+        dealerName: "Alex",
+        dealerAway: false,
+      })
+    ).toBe("Your turn to deal");
+    expect(
+      dealPromptFooterHint({ isViewerDealer: true, dealerName: "Alex" })
+    ).toBe("Your button — deal when ready.");
+  });
+
+  it("names the real dealer when host deals for someone else", () => {
+    expect(
+      dealPromptToastTitle({
+        isViewerDealer: false,
+        dealerName: "Alex",
+        dealerAway: false,
+      })
+    ).toBe("Alex's turn to deal");
+    expect(
+      dealPromptFooterHint({ isViewerDealer: false, dealerName: "Alex" })
+    ).toBe("Alex has the button — you can Deal for them.");
+  });
+
+  it("keeps away wording in the toast when dealing for an away button", () => {
+    expect(
+      dealPromptToastTitle({
+        isViewerDealer: false,
+        dealerName: "Alex",
+        dealerAway: true,
+      })
+    ).toBe("Alex is away — you can deal");
+    expect(
+      dealPromptFooterHint({ isViewerDealer: false, dealerName: "Alex" })
+    ).toBe("Alex has the button — you can Deal for them.");
   });
 });
