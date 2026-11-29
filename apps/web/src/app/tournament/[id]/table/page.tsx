@@ -1016,7 +1016,8 @@ export default function TablePage() {
                 {isHost && seatedWithChips >= 2 ? (
                   <>
                     <p className="text-xs text-slate-300 text-center min-w-0 truncate">
-                      Everyone seated? Start randomizes seats and the button.
+                      Everyone seated? This starts the tournament; then the
+                      button deals.
                     </p>
                     <button
                       type="button"
@@ -1024,14 +1025,16 @@ export default function TablePage() {
                       disabled={hostActionLoading}
                       className="px-3 py-1 bg-amber-600 hover:bg-amber-500 rounded-md font-semibold text-xs whitespace-nowrap disabled:opacity-50 shrink-0"
                     >
-                      {hostActionLoading ? "Starting…" : "Start"}
+                      {hostActionLoading
+                        ? "Randomizing…"
+                        : "Randomize seats & dealer"}
                     </button>
                   </>
                 ) : (
                   <p className="text-xs text-slate-400 text-center truncate">
                     {seatedWithChips < 2
                       ? "Waiting for more players — you can sit alone until friends join."
-                      : "Waiting for the host to Start (randomize seats + dealer)…"}
+                      : "Waiting for the host to randomize seats and dealer…"}
                   </p>
                 )}
               </div>
