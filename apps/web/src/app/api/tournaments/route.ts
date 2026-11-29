@@ -51,7 +51,20 @@ export async function GET() {
             },
             games: {
               where: { status: { in: ["FINISHED", "RUNNING"] } },
-              select: { id: true, status: true },
+              select: {
+                id: true,
+                status: true,
+                gameNumber: true,
+                chopped: true,
+                results: {
+                  where: { userId: session.user.id },
+                  select: {
+                    finishPosition: true,
+                    payoutCents: true,
+                  },
+                },
+              },
+              orderBy: { gameNumber: "desc" },
             },
             _count: { select: { players: true } },
           },
@@ -90,7 +103,16 @@ export async function GET() {
       const hasRunningGame = t.games.some((g) => g.status === "RUNNING");
       const finishedGames = t.games
         .filter((g) => g.status === "FINISHED")
-        .map((g) => ({ id: g.id }));
+        .map((g) => {
+          const mine = g.results[0];
+          return {
+            id: g.id,
+            gameNumber: g.gameNumber,
+            chopped: g.chopped,
+            myFinishPosition: mine?.finishPosition ?? null,
+            myPayoutCents: mine?.payoutCents ?? null,
+          };
+        });
       return {
         ...t,
         hasRunningGame,

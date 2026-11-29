@@ -144,10 +144,17 @@ function ResultsContent() {
       setSettleTransfers(data.settleTransfers ?? []);
       setSettleUpByUserId(data.settleUpByUserId ?? {});
       setNightHighlights(data.nightHighlights ?? null);
+      const hasFinishedGames = (data.tournament.games ?? []).some(
+        (g: { status: string }) => g.status === "FINISHED"
+      );
+      // Stay on results whenever there is something to show (closed night,
+      // just-finished hand, or any completed tournament). Only bounce empty
+      // mid-night opens back to the lobby.
       if (
         data.tournament.status !== "FINISHED" &&
         !justFinishedGame &&
-        !data.runningGame
+        !data.runningGame &&
+        !hasFinishedGames
       ) {
         router.replace(`/tournament/${id}`);
       }
@@ -211,18 +218,20 @@ function ResultsContent() {
 
   const isHost = session?.user?.id === tournament.hostUserId;
   const finishedGames = tournament.games.filter((g) => g.status === "FINISHED");
-  const latestGame = justFinishedGame
-    ? finishedGames.find((g) => g.gameNumber === parseInt(justFinishedGame, 10))
+  const focusGameNumber = justFinishedGame
+    ? parseInt(justFinishedGame, 10)
+    : null;
+  const latestGame = Number.isFinite(focusGameNumber)
+    ? finishedGames.find((g) => g.gameNumber === focusGameNumber) ??
+      finishedGames[0]
     : finishedGames[0];
   const isClosed = tournament.status === "FINISHED";
-  const gameStandings =
-    latestGame && tournament.players.length > 0
-      ? buildGameStandings(
-          latestGame,
-          tournament.players,
-          tournament.buyInCents
-        )
-      : [];
+  const gamesForStandings =
+    finishedGames.length > 0
+      ? finishedGames
+      : latestGame
+        ? [latestGame]
+        : [];
 
   return (
     <div className="min-h-screen p-6 max-w-lg mx-auto">
@@ -241,58 +250,80 @@ function ResultsContent() {
         {LEDGER_DISCLAIMER}
       </p>
 
-      {latestGame && gameStandings.length > 0 && (
-        <div className="bg-slate-900 rounded-xl p-4 border border-slate-800 mb-6">
-          <h2 className="text-sm font-semibold text-slate-400 mb-3">
-            {formatSessionLabelShort(latestGame.gameNumber)}
-            {latestGame.chopped ? " chopped" : ""} — all players
-          </h2>
-          <p className="text-xs text-slate-500 mb-3">
-            {formatCents(tournament.buyInCents)} buy-in · net first, payout labeled
-            {latestGame.chopped ? " · no sole winner" : ""}
-          </p>
-          <div className="space-y-2">
-            {gameStandings.map((r) => {
-              const chopped = Boolean(latestGame.chopped);
-              const highlightWinner = !chopped && r.finishPosition === 1;
-              return (
-                <div
-                  key={r.userId}
-                  className={`flex items-center gap-3 p-3 rounded-lg border ${
-                    highlightWinner
-                      ? "bg-amber-500/10 border-amber-500/30"
-                      : "bg-slate-900 border-slate-800"
-                  }`}
-                >
-                  <span className="text-lg font-bold text-slate-500 w-8">
-                    {chopped ? "·" : `#${r.finishPosition}`}
-                  </span>
-                  <img
-                    src={getAvatarUrl(r.displayName, r.avatarUrl)}
-                    alt=""
-                    className="w-10 h-10 rounded-full"
-                  />
-                  <div className="flex-1 min-w-0">
-                    <p className="font-semibold truncate">{r.displayName}</p>
-                    <p className="text-xs text-slate-500">
-                      {chopped ? "Chop share" : "Payout"}{" "}
-                      {formatCents(r.payoutCents)}
-                    </p>
-                  </div>
-                  <p
-                    className={`font-mono font-semibold shrink-0 ${
-                      r.netCents >= 0 ? "text-emerald-400" : "text-red-400"
+      {gamesForStandings.map((game) => {
+        const gameStandings =
+          tournament.players.length > 0
+            ? buildGameStandings(
+                game,
+                tournament.players,
+                tournament.buyInCents
+              )
+            : [];
+        if (gameStandings.length === 0) return null;
+        const focused =
+          latestGame != null && game.gameNumber === latestGame.gameNumber;
+        return (
+          <div
+            key={game.id}
+            id={`tournament-${game.gameNumber}`}
+            className={`bg-slate-900 rounded-xl p-4 border mb-6 ${
+              focused
+                ? "border-amber-500/35"
+                : "border-slate-800"
+            }`}
+          >
+            <h2 className="text-sm font-semibold text-slate-400 mb-3">
+              {formatSessionLabelShort(game.gameNumber)}
+              {game.chopped ? " chopped" : ""} — all players
+            </h2>
+            <p className="text-xs text-slate-500 mb-3">
+              {formatCents(tournament.buyInCents)} buy-in · net first, payout
+              labeled
+              {game.chopped ? " · no sole winner" : ""}
+            </p>
+            <div className="space-y-2">
+              {gameStandings.map((r) => {
+                const chopped = Boolean(game.chopped);
+                const highlightWinner = !chopped && r.finishPosition === 1;
+                return (
+                  <div
+                    key={r.userId}
+                    className={`flex items-center gap-3 p-3 rounded-lg border ${
+                      highlightWinner
+                        ? "bg-amber-500/10 border-amber-500/30"
+                        : "bg-slate-900 border-slate-800"
                     }`}
                   >
-                    {r.netCents >= 0 ? "+" : ""}
-                    {formatCents(r.netCents)}
-                  </p>
-                </div>
-              );
-            })}
+                    <span className="text-lg font-bold text-slate-500 w-8">
+                      {chopped ? "·" : `#${r.finishPosition}`}
+                    </span>
+                    <img
+                      src={getAvatarUrl(r.displayName, r.avatarUrl)}
+                      alt=""
+                      className="w-10 h-10 rounded-full"
+                    />
+                    <div className="flex-1 min-w-0">
+                      <p className="font-semibold truncate">{r.displayName}</p>
+                      <p className="text-xs text-slate-500">
+                        {chopped ? "Chop share" : "Payout"}{" "}
+                        {formatCents(r.payoutCents)}
+                      </p>
+                    </div>
+                    <p
+                      className={`font-mono font-semibold shrink-0 ${
+                        r.netCents >= 0 ? "text-emerald-400" : "text-red-400"
+                      }`}
+                    >
+                      {r.netCents >= 0 ? "+" : ""}
+                      {formatCents(r.netCents)}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })}
 
       {ledger.length > 0 && (
         <div className="bg-slate-900 rounded-xl p-4 border border-slate-800 mb-6">
@@ -369,45 +400,6 @@ function ResultsContent() {
 
       {hasNightHighlights(nightHighlights) && nightHighlights && (
         <NightHighlightsPanel stats={nightHighlights} />
-      )}
-
-      {finishedGames.length > 1 && (
-        <div className="bg-slate-900 rounded-xl p-4 border border-slate-800 mb-6">
-          <h2 className="text-sm font-semibold text-slate-400 mb-3">
-            All tournaments tonight
-          </h2>
-          <div className="space-y-2 text-sm">
-            {finishedGames.map((game) => {
-              if (game.chopped) {
-                return (
-                  <div
-                    key={game.id}
-                    className="flex justify-between py-1 border-b border-slate-800 last:border-0"
-                  >
-                    <span>{formatSessionLabelShort(game.gameNumber)}</span>
-                    <span className="text-slate-400">chopped</span>
-                  </div>
-                );
-              }
-              const winner = game.results.find((r) => r.finishPosition === 1);
-              return (
-                <div
-                  key={game.id}
-                  className="flex justify-between py-1 border-b border-slate-800 last:border-0"
-                >
-                  <span>{formatSessionLabelShort(game.gameNumber)}</span>
-                  <span className="text-slate-400">
-                    {winner?.user.displayName} · net{" "}
-                    {formatCents(
-                      (winner?.payoutCents ?? 0) - tournament.buyInCents
-                    )}{" "}
-                    (payout {formatCents(winner?.payoutCents ?? 0)})
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        </div>
       )}
 
       {!isClosed && isHost && (
