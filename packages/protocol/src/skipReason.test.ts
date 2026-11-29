@@ -21,7 +21,7 @@ describe("shouldResumeOnReconnect", () => {
 });
 
 describe("SeatPublic away fields", () => {
-  it("defaults away, eliminated, and skipReason when omitted", () => {
+  it("defaults away, eliminated, awaitingNextTournament, and skipReason when omitted", () => {
     const seat = SeatPublicSchema.parse({
       seatId: 0,
       userId: "u1",
@@ -40,6 +40,7 @@ describe("SeatPublic away fields", () => {
     });
     expect(seat.away).toBe(false);
     expect(seat.eliminated).toBe(false);
+    expect(seat.awaitingNextTournament).toBe(false);
     expect(seat.skipReason).toBeNull();
   });
 });
