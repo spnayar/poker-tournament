@@ -129,7 +129,7 @@ type Props = {
 export function PlayStatsPanel({ playStats, ready }: Props) {
   if (!ready) {
     return (
-      <section className="mb-8 rounded-xl border border-slate-800 bg-slate-900/60 px-5 py-6">
+      <section className="rounded-xl border border-slate-800 bg-slate-900/60 px-5 py-6">
         <p className="text-slate-500 text-sm">Loading your play stats…</p>
       </section>
     );
@@ -137,7 +137,7 @@ export function PlayStatsPanel({ playStats, ready }: Props) {
 
   if (!playStats || playStats.career.sessionsPlayed === 0) {
     return (
-      <section className="mb-8 rounded-xl border border-dashed border-slate-700 bg-slate-900/40 px-5 py-8 text-center">
+      <section className="rounded-xl border border-dashed border-slate-700 bg-slate-900/40 px-5 py-8 text-center">
         <h2 className="text-lg font-semibold text-slate-100">Your play</h2>
         <p className="mt-2 text-slate-400 text-sm max-w-md mx-auto">
           No finished nights yet. Host or join a game night — your ledger
@@ -158,7 +158,7 @@ export function PlayStatsPanel({ playStats, ready }: Props) {
   const rivalEmpty = `Need ${MIN_RIVAL_NIGHTS_TOGETHER}+ shared nights with a clear ledger edge.`;
 
   return (
-    <section className="mb-8 rounded-xl border border-slate-800 bg-slate-900 px-5 py-5 sm:px-6 sm:py-6">
+    <section className="rounded-xl border border-slate-800 bg-slate-900 px-5 py-5 sm:px-6 sm:py-6">
       <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h2 className="text-lg font-semibold text-slate-100">Your play</h2>
@@ -196,7 +196,7 @@ export function PlayStatsPanel({ playStats, ready }: Props) {
         </div>
       </div>
 
-      <dl className="mt-5 grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-4 border-t border-slate-800 pt-4">
+      <dl className="mt-5 grid grid-cols-2 gap-x-4 gap-y-4 border-t border-slate-800 pt-4">
         <div>
           <dt className="text-slate-500 text-xs uppercase tracking-wide">
             Hands won
@@ -248,7 +248,7 @@ export function PlayStatsPanel({ playStats, ready }: Props) {
         <p className="text-slate-500 text-xs mt-0.5 mb-3">
           Ranked by ledger edge across shared nights (tracking only — not cash).
         </p>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-3">
           <RivalCard
             label="Biggest Nemesis"
             hint="Worst ledger edge vs you"

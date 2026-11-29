@@ -292,8 +292,8 @@ export default function DashboardPage() {
   }
 
   return (
-    <div className="min-h-screen p-6 max-w-4xl mx-auto">
-      <header className="mb-8">
+    <div className="min-h-screen p-4 sm:p-6 max-w-6xl mx-auto">
+      <header className="mb-6 sm:mb-8">
         <div className="flex items-center justify-between gap-3 mb-6">
           <BrandLockup />
           <div className="flex gap-3 shrink-0">
@@ -397,17 +397,25 @@ export default function DashboardPage() {
         </div>
       )}
 
-      <PlayStatsPanel playStats={playStats} ready={nightsReady} />
+      {/*
+        Desktop: play stats / H2H left, My Game Nights right (not buried under H2H).
+        Mobile: stack with nights first so create/join stays above the fold.
+      */}
+      <div className="grid lg:grid-cols-2 gap-6 lg:gap-8 items-start">
+        <section className="order-2 lg:order-1 min-w-0">
+          <PlayStatsPanel playStats={playStats} ready={nightsReady} />
+        </section>
 
-      <div className="flex items-center justify-between mb-4">
+        <section className="order-1 lg:order-2 min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
         <h2 className="text-xl font-semibold">My Game Nights</h2>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button
             onClick={() => {
               setShowJoin(!showJoin);
               setShowCreate(false);
             }}
-            className="px-4 py-2 bg-slate-700 hover:bg-slate-600 rounded-lg text-sm font-medium"
+            className="px-3 sm:px-4 py-2 bg-slate-700 hover:bg-slate-600 rounded-lg text-sm font-medium"
           >
             Join with Code
           </button>
@@ -419,7 +427,7 @@ export default function DashboardPage() {
                 setForm(createGameNightFormDefaults(lastHostedDefaults));
               }
             }}
-            className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 rounded-lg text-sm font-medium"
+            className="px-3 sm:px-4 py-2 bg-emerald-600 hover:bg-emerald-500 rounded-lg text-sm font-medium"
           >
             + Create Game Night
           </button>
@@ -427,12 +435,12 @@ export default function DashboardPage() {
       </div>
 
       {showJoin && (
-        <div className="bg-slate-900 rounded-xl p-6 mb-6 border border-slate-800">
+        <div className="bg-slate-900 rounded-xl p-4 sm:p-6 mb-6 border border-slate-800">
           <h3 className="font-semibold mb-4">Join a Game Night</h3>
           <p className="text-slate-400 text-sm mb-4">
             Enter the join code shared by the game night host.
           </p>
-          <div className="flex gap-3">
+          <div className="flex flex-col sm:flex-row gap-3">
             <div className="flex-1">
               <label className="block text-sm text-slate-400 mb-1">
                 Join code
@@ -456,7 +464,7 @@ export default function DashboardPage() {
                   joinCode.length < JOIN_CODE_MIN_LENGTH ||
                   joinCode.length > JOIN_CODE_MAX_LENGTH
                 }
-                className="px-6 py-2 bg-emerald-600 hover:bg-emerald-500 rounded-lg font-medium disabled:opacity-50"
+                className="w-full sm:w-auto px-6 py-2 bg-emerald-600 hover:bg-emerald-500 rounded-lg font-medium disabled:opacity-50"
               >
                 {joining ? "Joining..." : "Join"}
               </button>
@@ -469,10 +477,10 @@ export default function DashboardPage() {
       )}
 
       {showCreate && (
-        <div className="bg-slate-900 rounded-xl p-6 mb-6 border border-slate-800">
+        <div className="bg-slate-900 rounded-xl p-4 sm:p-6 mb-6 border border-slate-800">
           <h3 className="font-semibold mb-4">New Game Night</h3>
           <p className="text-amber-400/80 text-xs mb-4">{LEDGER_DISCLAIMER}</p>
-          <div className="grid md:grid-cols-2 gap-4 mb-4">
+          <div className="grid grid-cols-1 gap-4 mb-4">
             <div>
               <label className="block text-sm text-slate-400 mb-1">
                 Game night name
@@ -778,30 +786,31 @@ export default function DashboardPage() {
             status: t.status,
             hasRunningGame: Boolean(t.hasRunningGame),
           });
-          const primaryHref = canOpenResults && dest === "results"
-            ? tournamentPath(t.id, "results")
-            : tournamentPath(t.id, dest);
+          const primaryHref =
+            canOpenResults && dest === "results"
+              ? tournamentPath(t.id, "results")
+              : tournamentPath(t.id, dest);
           return (
             <div
               key={t.id}
               className="bg-slate-900 rounded-xl border border-slate-800 hover:border-emerald-600/50 transition overflow-hidden"
             >
-              <div className="flex items-stretch gap-2">
+              <div className="flex items-stretch gap-0">
                 <Link
                   href={primaryHref}
-                  className="flex-1 p-4 min-w-0"
+                  className="flex-1 p-3.5 sm:p-4 min-w-0"
                 >
-                  <div className="flex justify-between items-center gap-3">
+                  <div className="flex flex-col gap-2 sm:flex-row sm:justify-between sm:items-start">
                     <div className="min-w-0">
-                      <h3 className="font-semibold truncate">{t.name}</h3>
-                      <p className="text-slate-400 text-sm">
+                      <h3 className="font-semibold leading-snug">{t.name}</h3>
+                      <p className="text-slate-400 text-sm mt-0.5">
                         Host: {t.host.displayName} · {formatCents(t.buyInCents)}{" "}
                         buy-in · {t.startingChips.toLocaleString()} chips
                       </p>
                     </div>
-                    <div className="text-right shrink-0">
+                    <div className="sm:text-right shrink-0">
                       <span
-                        className={`text-xs px-2 py-1 rounded-full ${
+                        className={`inline-block text-xs px-2 py-1 rounded-full ${
                           t.status === "LOBBY"
                             ? "bg-amber-500/20 text-amber-400"
                             : t.status === "RUNNING"
@@ -818,7 +827,9 @@ export default function DashboardPage() {
                       <p className="text-slate-400 text-sm mt-1">
                         {t._count.players}/{t.maxPlayers} players
                         {finishedGames.length > 0 &&
-                          ` · ${finishedGames.length} tournament${finishedGames.length === 1 ? "" : "s"}`}
+                          ` · ${finishedGames.length} tournament${
+                            finishedGames.length === 1 ? "" : "s"
+                          }`}
                       </p>
                     </div>
                   </div>
@@ -828,7 +839,7 @@ export default function DashboardPage() {
                     {canOpenResults && (
                       <Link
                         href={tournamentPath(t.id, "results")}
-                        className="px-4 py-3 text-sm text-amber-300 hover:bg-slate-800/70 text-center"
+                        className="px-3 sm:px-4 py-3 text-sm text-amber-300 hover:bg-slate-800/70 text-center"
                         title="Open tournament results — places and won/lost"
                       >
                         Results
@@ -838,7 +849,7 @@ export default function DashboardPage() {
                       <>
                         <Link
                           href={`/tournament/${t.id}?settings=1`}
-                          className={`px-4 py-3 text-sm text-emerald-400 hover:bg-slate-800/70 text-center${
+                          className={`px-3 sm:px-4 py-3 text-sm text-emerald-400 hover:bg-slate-800/70 text-center${
                             canOpenResults ? " border-t border-slate-800" : ""
                           }`}
                           title="Open game night settings"
@@ -849,7 +860,7 @@ export default function DashboardPage() {
                           type="button"
                           onClick={() => deleteTournament(t.id, t.name)}
                           disabled={deletingId === t.id}
-                          className="px-4 py-3 text-sm text-red-400 hover:bg-red-950/40 border-t border-slate-800 disabled:opacity-50"
+                          className="px-3 sm:px-4 py-3 text-sm text-red-400 hover:bg-red-950/40 border-t border-slate-800 disabled:opacity-50"
                           title="Delete game night"
                         >
                           {deletingId === t.id ? "…" : "Delete"}
@@ -860,7 +871,7 @@ export default function DashboardPage() {
                 )}
               </div>
               {finishedGames.length > 0 && (
-                <div className="border-t border-slate-800 px-4 py-2 space-y-1">
+                <div className="border-t border-slate-800 px-3.5 sm:px-4 py-2 space-y-1">
                   {finishedGames.map((game) => {
                     const net =
                       game.myPayoutCents != null
@@ -897,6 +908,8 @@ export default function DashboardPage() {
             </div>
           );
         })}
+      </div>
+        </section>
       </div>
     </div>
   );
