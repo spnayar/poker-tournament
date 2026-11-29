@@ -35,6 +35,7 @@ import { LEDGER_DISCLAIMER } from "@/lib/utils";
 import {
   canDealNextHand,
   isAwaitingNextHand,
+  isViewerNextDealer,
   shouldShowDealNextBar,
 } from "@/lib/dealNextHand";
 import {
@@ -800,6 +801,10 @@ export default function TablePage() {
     isHost: Boolean(isHost),
     nextDealerUnavailable,
   });
+  const viewerIsNextDealer = isViewerNextDealer({
+    mySeatId: mySeat?.seatId,
+    nextDealerSeat,
+  });
   const showDealBar = shouldShowDealNextBar({
     awaitingNextHand,
     awaitingFirstDeal,
@@ -1051,10 +1056,11 @@ export default function TablePage() {
                 canDeal={canDealNext}
                 pending={dealNextPending}
                 onDeal={dealNextHand}
+                isViewerDealer={viewerIsNextDealer}
                 dealerAway={
                   Boolean(isHost) &&
                   (nextDealerUnavailable || nextDealerSeat == null) &&
-                  nextDealerSeat !== mySeat?.seatId
+                  !viewerIsNextDealer
                 }
               />
             )}

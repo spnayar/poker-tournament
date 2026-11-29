@@ -55,3 +55,35 @@ export function shouldShowDealNextBar(opts: {
   // if finish hasn't arrived yet (show bar with host deal / waiting copy).
   return opts.isHost && opts.awaitingNextHand;
 }
+
+/** Viewer is the next button seat (not merely host dealing for them). */
+export function isViewerNextDealer(opts: {
+  mySeatId: number | null | undefined;
+  nextDealerSeat: number | null | undefined;
+}): boolean {
+  return (
+    opts.mySeatId != null &&
+    opts.nextDealerSeat != null &&
+    opts.mySeatId === opts.nextDealerSeat
+  );
+}
+
+/** Toast title when the viewer can Deal. */
+export function dealPromptToastTitle(opts: {
+  isViewerDealer: boolean;
+  dealerName: string;
+  dealerAway: boolean;
+}): string {
+  if (opts.isViewerDealer) return "Your turn to deal";
+  if (opts.dealerAway) return `${opts.dealerName} is away — you can deal`;
+  return `${opts.dealerName}'s turn to deal`;
+}
+
+/** Footer hint beside the Deal button. */
+export function dealPromptFooterHint(opts: {
+  isViewerDealer: boolean;
+  dealerName: string;
+}): string {
+  if (opts.isViewerDealer) return "Your button — deal when ready.";
+  return `${opts.dealerName} has the button — you can Deal for them.`;
+}

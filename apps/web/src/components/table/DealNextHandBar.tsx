@@ -1,25 +1,42 @@
 "use client";
 
+import {
+  dealPromptFooterHint,
+  dealPromptToastTitle,
+} from "@/lib/dealNextHand";
+
 interface DealNextHandBarProps {
   dealerName: string;
   canDeal: boolean;
   pending: boolean;
   onDeal: () => void;
+  /** True when the viewer is the next button seat. */
+  isViewerDealer?: boolean;
+  /** Host override while the named dealer is away/missing. */
   dealerAway?: boolean;
 }
 
 /**
  * Between-hands deal control. When it is your button, a floating toast plus a
- * pulsing Deal button make the next action unmistakable; everyone else sees
- * whose deal it is in the same narrow footer row.
+ * pulsing Deal button make the next action unmistakable; host override names
+ * the real dealer; everyone else sees whose deal it is in the same narrow
+ * footer row.
  */
 export function DealNextHandBar({
   dealerName,
   canDeal,
   pending,
   onDeal,
+  isViewerDealer = false,
   dealerAway = false,
 }: DealNextHandBarProps) {
+  const toastTitle = dealPromptToastTitle({
+    isViewerDealer,
+    dealerName,
+    dealerAway,
+  });
+  const footerHint = dealPromptFooterHint({ isViewerDealer, dealerName });
+
   return (
     <>
       {canDeal && !pending ? (
@@ -30,9 +47,7 @@ export function DealNextHandBar({
         >
           <div className="deal-prompt-toast rounded-lg border border-emerald-500/45 bg-slate-950/95 px-3 py-2 shadow-xl text-center">
             <p className="text-sm text-emerald-300 font-semibold">
-              {dealerAway
-                ? `${dealerName} is away — you can deal`
-                : "Your turn to deal"}
+              {toastTitle}
             </p>
             <p className="text-[11px] text-slate-400 mt-0.5">
               Tap <span className="text-emerald-400 font-medium">Deal</span>{" "}
@@ -64,9 +79,7 @@ export function DealNextHandBar({
           {canDeal ? (
             <>
               <p className="text-xs text-emerald-200/95 text-center min-w-0 truncate font-medium">
-                {dealerAway
-                  ? `${dealerName} away — deal when ready.`
-                  : "Your button — deal when ready."}
+                {footerHint}
               </p>
               <button
                 type="button"
