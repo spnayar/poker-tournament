@@ -25,6 +25,7 @@ import {
   resolveActionTimerSeconds,
   shouldResumeOnReconnect,
   applySocketAwayFlags,
+  isPreStartSeating,
   ChopTournamentSchema,
   AdvanceBlindLevelSchema,
   rankChopFinish,
@@ -281,10 +282,12 @@ function publicTableState(room: TournamentRoom): TableState {
     actionTimerPaused: room.actionTimerPaused,
     actionTimerPausedRemainingMs: room.actionTimerPausedRemainingMs,
     syncSeq: room.syncSeq,
+    // Before host randomizes, keep every sitter present (no socket Away).
     seats: applySocketAwayFlags(
       state.seats,
       room.seenPlayers,
-      room.playerSockets.keys()
+      room.playerSockets.keys(),
+      { enabled: !isPreStartSeating(state) }
     ),
   };
 }
@@ -640,6 +643,8 @@ async function sitOutDisconnectedPlayer(
 ): Promise<void> {
   if (rooms.get(tournamentId) !== room) return;
   if (room.playerSockets.has(userId)) return;
+  // Blips while waiting to start must not mark Away / I'm back.
+  if (isPreStartSeating(room.table.getPublicState())) return;
 
   // Always the disconnected user's mapped seat — never currentActorSeat.
   const seatId = room.seatByUserId.get(userId);
@@ -651,6 +656,19 @@ async function sitOutDisconnectedPlayer(
 
   room.table.setSkipped(seatId, true, "disconnect");
   await afterAction(tournamentId, room);
+}
+
+/** After host randomizes, sit out anyone who joined then dropped. */
+function sitOutDisconnectedSeenPlayers(room: TournamentRoom): void {
+  for (const userId of room.seenPlayers) {
+    if (room.playerSockets.has(userId)) continue;
+    const seatId = room.seatByUserId.get(userId);
+    if (seatId === undefined) continue;
+    if (room.table.getSkipReason(seatId) === "host") continue;
+    if (!room.table.isSkipped(seatId)) {
+      room.table.setSkipped(seatId, true, "disconnect");
+    }
+  }
 }
 
 async function afterAction(tournamentId: string, room: TournamentRoom): Promise<void> {
@@ -735,6 +753,8 @@ async function readySeating(tournamentId: string): Promise<boolean> {
   const ok = room.table.prepareTournamentStart();
   if (!ok) return false;
   room.seatByUserId = buildSeatMap(room.table);
+  // Disconnect Away was deferred until start — apply now for dropouts.
+  await sitOutDisconnectedSeenPlayers(room);
   await persistRoom(tournamentId, room);
   syncPlayerState(room, tournamentId);
   return true;
@@ -1807,6 +1827,8 @@ io.on("connection", (socket) => {
     );
 
     if (socket.data.watchingOnly) return;
+    // Pre-start sitters stay present — no Away / auto check-fold until randomize.
+    if (isPreStartSeating(room.table.getPublicState())) return;
 
     clearDisconnectTimer(room, user.userId);
     const seatId = room.seatByUserId.get(user.userId);
