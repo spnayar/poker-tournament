@@ -7,10 +7,13 @@ import {
   readZoomMeetingSdkCredentials,
   signZoomMeetingSdkJwt,
 } from "@/lib/zoomMeetingSdkJwt";
+import { assertZoomFacesPublisher } from "@/lib/zoomFacesPublisherLock";
 
 /**
- * Issues a short-lived Meeting SDK JWT for same-meeting video mirror.
+ * Issues a short-lived Meeting SDK JWT for the night's sole video-mirror publisher.
  * Secrets stay server-side. Client must join with in-app audio disabled.
+ * Only the Redis-claimed publisher may mint — prevents N SDK joins as
+ * "The Poker Table Club".
  */
 export async function POST(
   _req: Request,
@@ -73,6 +76,14 @@ export async function POST(
     );
   }
 
+  const claim = await assertZoomFacesPublisher(id, session.user.id);
+  if (!claim.ok) {
+    return NextResponse.json(
+      { error: claim.error, code: claim.code },
+      { status: claim.status }
+    );
+  }
+
   const signature = signZoomMeetingSdkJwt({
     clientId: creds.clientId,
     clientSecret: creds.clientSecret,
@@ -88,5 +99,7 @@ export async function POST(
     userName: ZOOM_MIRROR_PARTICIPANT_NAME,
     /** Client must keep SDK audio off — Zoom app owns the call. */
     audioPolicy: "mirror_video_only",
+    /** Architecture: one Meeting SDK join; others view via WS relay. */
+    joinMode: "shared_publisher",
   });
 }

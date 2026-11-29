@@ -11,6 +11,16 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import { createPortal } from "react-dom";
+import type { Socket } from "socket.io-client";
+import {
+  ClientEvents,
+  ServerEvents,
+  ZoomFacesFramesPayloadSchema,
+  ZoomFacesSpeakingPayloadSchema,
+  ZoomFacesStatusSchema,
+  type ZoomFacesStatus,
+} from "@poker/protocol";
 import {
   matchSpeakerUserIds,
   ZOOM_MIRROR_PARTICIPANT_NAME,
@@ -19,7 +29,11 @@ import {
   loadZoomMtgEmbedded,
   type ZoomEmbeddedClient,
 } from "@/lib/zoomMeetingSdkLoader";
-import { startFaceBlit, stripZoomChrome } from "./zoomFaceMedia";
+import {
+  captureFaceJpeg,
+  startFaceBlit,
+  stripZoomChrome,
+} from "./zoomFaceMedia";
 import {
   ZOOM_FACES_MAX,
   ZOOM_FACES_PHONE_STRIP_HEIGHT,
@@ -28,8 +42,6 @@ import {
   ZOOM_FACES_TILE_WIDTH,
   ZOOM_SDK_TILE_HEIGHT,
   ZOOM_SDK_TILE_WIDTH,
-  ZOOM_SDK_VIEW_HEIGHT,
-  ZOOM_SDK_VIEW_WIDTH,
   listVideoOnFaces,
   stackHeightForTiles,
   type ZoomFaceTileModel,
@@ -40,6 +52,11 @@ export {
   ZOOM_SDK_VIEW_WIDTH,
   ZOOM_FACES_MAX,
 } from "./zoomFacesLayout";
+
+/** ~3 fps JPEG relay — enough for faces, light on the game socket. */
+const FACE_RELAY_INTERVAL_MS = 350;
+const FACE_JPEG_W = ZOOM_FACES_TILE_WIDTH * 2;
+const FACE_JPEG_H = ZOOM_FACES_TILE_HEIGHT * 2;
 
 type ZoomStatus = {
   videoMode: string;
@@ -56,12 +73,17 @@ type SeatLike = { userId: string; displayName: string };
 type ZoomMirrorContextValue = {
   status: ZoomStatus | null;
   joining: boolean;
+  /** Local session opted into faces (publisher SDK joined or viewer subscribed). */
   joined: boolean;
   expanded: boolean;
   error: string | null;
   canAttemptMirror: boolean;
+  role: ZoomFacesStatus["role"];
+  publisherDisplayName: string | null;
   videoOnCount: number;
   faces: ZoomFaceTileModel[];
+  /** Viewer (and publisher fallback) JPEG map keyed by Zoom userId. */
+  faceJpegs: Record<number, string>;
   rootRef: RefObject<HTMLDivElement | null>;
   startMirror: () => void;
   leaveMirror: () => void;
@@ -81,6 +103,7 @@ function useZoomMirror(): ZoomMirrorContextValue {
 type ZoomMirrorProviderProps = {
   tournamentId: string;
   seats: SeatLike[];
+  socket: Socket | null;
   onSpeakingUserIds: (userIds: string[]) => void;
   children: ReactNode;
 };
@@ -95,17 +118,18 @@ function readFaces(client: ZoomEmbeddedClient): ZoomFaceTileModel[] {
 }
 
 /**
- * Meeting SDK video mirror — table keeps the viewport.
+ * Meeting SDK video mirror — one shared join for the night.
  *
- * Desktop: custom landscape face stack LEFT of the table (max 9 video-on).
- * Phone: compact strip after Action Log, collapsed until Show faces.
+ * Publisher (first claimer, often host): joins Meeting SDK once as
+ * "The Poker Table Club", blits local tiles, relays JPEG snapshots + speaking
+ * over the game WebSocket.
  *
- * SDK gallery stays offscreen as a high-res media source; we blit into our
- * own 16:9 tiles so Zoom chrome never appears in the column.
+ * Viewers: never open Meeting SDK; render relayed JPEGs when they opt in.
  */
 export function ZoomMirrorProvider({
   tournamentId,
   seats,
+  socket,
   onSpeakingUserIds,
   children,
 }: ZoomMirrorProviderProps) {
@@ -113,6 +137,10 @@ export function ZoomMirrorProvider({
   const clientRef = useRef<ZoomEmbeddedClient | null>(null);
   const seatsRef = useRef(seats);
   seatsRef.current = seats;
+  const facesRef = useRef<ZoomFaceTileModel[]>([]);
+  const relaySeqRef = useRef(0);
+  const roleRef = useRef<ZoomFacesStatus["role"]>("none");
+  const joiningSdkRef = useRef(false);
 
   const [status, setStatus] = useState<ZoomStatus | null>(null);
   const [expanded, setExpanded] = useState(false);
@@ -120,6 +148,14 @@ export function ZoomMirrorProvider({
   const [joined, setJoined] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [faces, setFaces] = useState<ZoomFaceTileModel[]>([]);
+  const [faceJpegs, setFaceJpegs] = useState<Record<number, string>>({});
+  const [role, setRole] = useState<ZoomFacesStatus["role"]>("none");
+  const [publisherDisplayName, setPublisherDisplayName] = useState<
+    string | null
+  >(null);
+
+  facesRef.current = faces;
+  roleRef.current = role;
 
   useEffect(() => {
     let cancelled = false;
@@ -163,8 +199,6 @@ export function ZoomMirrorProvider({
 
   const pinGalleryForVideoOn = useCallback(
     async (client: ZoomEmbeddedClient, count: number) => {
-      // Gallery (not ribbon/speaker): equal landscape tiles we can blit from.
-      // Speaker = dark stage + tiny inset. Ribbon = portrait suspension chrome.
       const tiles = Math.max(1, Math.min(ZOOM_FACES_MAX, count || 1));
       const height = ZOOM_SDK_TILE_HEIGHT * tiles;
       try {
@@ -182,7 +216,7 @@ export function ZoomMirrorProvider({
           popper: { disableDraggable: true },
         });
       } catch {
-        /* size pin is best-effort — custom tiles don't depend on SDK chrome */
+        /* size pin is best-effort */
       }
     },
     []
@@ -198,22 +232,38 @@ export function ZoomMirrorProvider({
     [pinGalleryForVideoOn]
   );
 
-  const leaveMirror = useCallback(async () => {
+  const leaveSdk = useCallback(async () => {
     const client = clientRef.current;
     clientRef.current = null;
-    setJoined(false);
-    setExpanded(false);
-    setFaces([]);
-    onSpeakingUserIds([]);
     if (!client) return;
     try {
       await client.leaveMeeting?.();
     } catch {
       /* leaving is best-effort */
     }
-  }, [onSpeakingUserIds]);
+  }, []);
 
-  const startMirror = useCallback(async () => {
+  const leaveMirror = useCallback(async () => {
+    const wasPublisher = roleRef.current === "publisher";
+    const wasViewer = roleRef.current === "viewer";
+    setJoined(false);
+    setExpanded(false);
+    setFaces([]);
+    setFaceJpegs({});
+    setRole("none");
+    setPublisherDisplayName(null);
+    onSpeakingUserIds([]);
+    await leaveSdk();
+    if (socket?.connected) {
+      if (wasPublisher) {
+        socket.emit(ClientEvents.ZOOM_FACES_RELEASE);
+      } else if (wasViewer) {
+        socket.emit(ClientEvents.ZOOM_FACES_UNSUBSCRIBE);
+      }
+    }
+  }, [leaveSdk, onSpeakingUserIds, socket]);
+
+  const joinAsPublisher = useCallback(async () => {
     setError(null);
     setJoining(true);
     try {
@@ -228,6 +278,10 @@ export function ZoomMirrorProvider({
             ? data.error
             : "Could not start table faces"
         );
+        if (socket?.connected) {
+          socket.emit(ClientEvents.ZOOM_FACES_RELEASE);
+        }
+        setRole("none");
         return;
       }
 
@@ -242,11 +296,8 @@ export function ZoomMirrorProvider({
         return;
       }
 
-      // Expand before Zoom measures zoomAppRoot (zero-height → huge float panel).
       setExpanded(true);
 
-      // CDN UMD + Zoom React 18 vendors — never webpack-import the ESM SDK
-      // (that resolves to app React 19 and crashes on ReactCurrentOwner).
       const ZoomMtgEmbedded = await loadZoomMtgEmbedded();
       const client = ZoomMtgEmbedded.createClient();
       clientRef.current = client;
@@ -259,9 +310,14 @@ export function ZoomMirrorProvider({
                 userName?: string | null;
               }[])
             : [];
-          onSpeakingUserIds(
-            matchSpeakerUserIds(seatsRef.current ?? [], speakers)
-          );
+          const ids = matchSpeakerUserIds(seatsRef.current ?? [], speakers);
+          onSpeakingUserIds(ids);
+          if (socket?.connected) {
+            socket.emit(ClientEvents.ZOOM_FACES_SPEAKING, {
+              tournamentId,
+              speakingUserIds: ids,
+            });
+          }
         } catch {
           onSpeakingUserIds([]);
         }
@@ -273,9 +329,6 @@ export function ZoomMirrorProvider({
         void enforceAudioOff(client);
       };
 
-      // IMPORTANT: register listeners only AFTER init(). Zoom's client.on() checks an
-      // internal event-name list that is assigned during init — calling on() first
-      // throws: Cannot read properties of undefined (reading 'includes').
       await client.init({
         zoomAppRoot: root,
         language: "en-US",
@@ -309,8 +362,6 @@ export function ZoomMirrorProvider({
       client.on?.("user-removed", onRosterChange);
       client.on?.("user-updated", onRosterChange);
 
-      // Always brand — never the signed-in seat name. Meeting SDK join has no
-      // avatar/userPhoto option for this anonymous mirror participant.
       const userName = ZOOM_MIRROR_PARTICIPANT_NAME;
       const meetingNumber = String(data.meetingNumber ?? "").trim();
       const password =
@@ -321,6 +372,8 @@ export function ZoomMirrorProvider({
         setError("Meeting SDK join is missing signature or meeting number");
         clientRef.current = null;
         setExpanded(false);
+        if (socket?.connected) socket.emit(ClientEvents.ZOOM_FACES_RELEASE);
+        setRole("none");
         return;
       }
 
@@ -335,6 +388,7 @@ export function ZoomMirrorProvider({
       refreshFaces(client);
       stripZoomChrome(document);
       setJoined(true);
+      setRole("publisher");
     } catch (err) {
       const raw =
         err instanceof Error ? err.message : "Meeting SDK join failed";
@@ -346,7 +400,9 @@ export function ZoomMirrorProvider({
       setJoined(false);
       setExpanded(false);
       setFaces([]);
+      setRole("none");
       onSpeakingUserIds([]);
+      if (socket?.connected) socket.emit(ClientEvents.ZOOM_FACES_RELEASE);
     } finally {
       setJoining(false);
     }
@@ -354,8 +410,144 @@ export function ZoomMirrorProvider({
     enforceAudioOff,
     onSpeakingUserIds,
     refreshFaces,
+    socket,
     tournamentId,
   ]);
+
+  const startMirror = useCallback(() => {
+    if (!socket?.connected) {
+      setError("Connect to the table before enabling faces");
+      return;
+    }
+    setError(null);
+    setJoining(true);
+    setExpanded(true);
+    // Claim sole publisher slot (or become viewer if taken).
+    socket.emit(ClientEvents.ZOOM_FACES_CLAIM);
+  }, [socket]);
+
+  // Handle shared-session status / frames / speaking from game-server.
+  useEffect(() => {
+    if (!socket) return;
+
+    const onStatus = (payload: unknown) => {
+      const parsed = ZoomFacesStatusSchema.safeParse(payload);
+      if (!parsed.success) return;
+      if (parsed.data.tournamentId && parsed.data.tournamentId !== tournamentId) {
+        return;
+      }
+      setPublisherDisplayName(parsed.data.publisherDisplayName);
+      setRole(parsed.data.role);
+
+      if (parsed.data.role === "publisher") {
+        // Only join SDK once per claim (guard against status re-broadcasts).
+        if (!clientRef.current && !joiningSdkRef.current) {
+          joiningSdkRef.current = true;
+          void joinAsPublisher().finally(() => {
+            joiningSdkRef.current = false;
+          });
+        } else if (clientRef.current) {
+          setJoining(false);
+          setJoined(true);
+          setExpanded(true);
+        }
+      } else if (parsed.data.role === "viewer") {
+        setJoining(false);
+        setJoined(true);
+        setExpanded(true);
+        // Ensure we are not holding an SDK client as a viewer.
+        void leaveSdk();
+      } else if (parsed.data.role === "none") {
+        // Publisher left or we released — clear local faces session.
+        if (clientRef.current || roleRef.current !== "none") {
+          setJoined(false);
+          setExpanded(false);
+          setFaces([]);
+          setFaceJpegs({});
+          onSpeakingUserIds([]);
+          void leaveSdk();
+        }
+      }
+    };
+
+    const onFrames = (payload: unknown) => {
+      if (roleRef.current !== "viewer") return;
+      const parsed = ZoomFacesFramesPayloadSchema.safeParse(payload);
+      if (!parsed.success) return;
+      if (parsed.data.tournamentId !== tournamentId) return;
+      const nextFaces: ZoomFaceTileModel[] = parsed.data.faces.map((f) => ({
+        userId: f.userId,
+        displayName: f.displayName,
+      }));
+      const jpegs: Record<number, string> = {};
+      for (const f of parsed.data.faces) {
+        jpegs[f.userId] = f.jpegDataUrl;
+      }
+      setFaces(nextFaces);
+      setFaceJpegs(jpegs);
+    };
+
+    const onSpeaking = (payload: unknown) => {
+      const parsed = ZoomFacesSpeakingPayloadSchema.safeParse(payload);
+      if (!parsed.success) return;
+      if (parsed.data.tournamentId !== tournamentId) return;
+      // Publisher already applied locally; viewers (and others) take relay.
+      if (roleRef.current !== "publisher") {
+        onSpeakingUserIds(parsed.data.speakingUserIds);
+      }
+    };
+
+    socket.on(ServerEvents.ZOOM_FACES_STATUS, onStatus);
+    socket.on(ServerEvents.ZOOM_FACES_FRAMES, onFrames);
+    socket.on(ServerEvents.ZOOM_FACES_SPEAKING, onSpeaking);
+    socket.emit(ClientEvents.ZOOM_FACES_STATUS_REQUEST);
+
+    return () => {
+      socket.off(ServerEvents.ZOOM_FACES_STATUS, onStatus);
+      socket.off(ServerEvents.ZOOM_FACES_FRAMES, onFrames);
+      socket.off(ServerEvents.ZOOM_FACES_SPEAKING, onSpeaking);
+    };
+  }, [joinAsPublisher, leaveSdk, onSpeakingUserIds, socket, tournamentId]);
+
+  // Publisher: relay JPEG snapshots to opted-in viewers.
+  useEffect(() => {
+    if (!joined || role !== "publisher" || !socket?.connected) return;
+    const id = window.setInterval(() => {
+      const root = rootRef.current;
+      const current = facesRef.current;
+      if (!current.length) {
+        socket.emit(ClientEvents.ZOOM_FACES_FRAMES, {
+          tournamentId,
+          seq: ++relaySeqRef.current,
+          ts: Date.now(),
+          faces: [],
+        });
+        return;
+      }
+      const facesPayload = [];
+      for (const face of current) {
+        const jpeg = captureFaceJpeg(
+          root,
+          face.displayName,
+          FACE_JPEG_W,
+          FACE_JPEG_H
+        );
+        if (!jpeg) continue;
+        facesPayload.push({
+          userId: face.userId,
+          displayName: face.displayName,
+          jpegDataUrl: jpeg,
+        });
+      }
+      socket.emit(ClientEvents.ZOOM_FACES_FRAMES, {
+        tournamentId,
+        seq: ++relaySeqRef.current,
+        ts: Date.now(),
+        faces: facesPayload,
+      });
+    }, FACE_RELAY_INTERVAL_MS);
+    return () => window.clearInterval(id);
+  }, [joined, role, socket, tournamentId]);
 
   useEffect(() => {
     return () => {
@@ -363,7 +555,6 @@ export function ZoomMirrorProvider({
     };
   }, [leaveMirror]);
 
-  // Keep stripping Zoom chrome while faces are up (SDK re-injects headers).
   useEffect(() => {
     if (!joined || !expanded) return;
     stripZoomChrome(document);
@@ -376,6 +567,18 @@ export function ZoomMirrorProvider({
     };
   }, [joined, expanded]);
 
+  // If claim timed out with no status, clear joining spinner.
+  useEffect(() => {
+    if (!joining) return;
+    const t = window.setTimeout(() => {
+      if (roleRef.current === "none") {
+        setJoining(false);
+        setError((prev) => prev ?? "Could not start shared faces session");
+      }
+    }, 12_000);
+    return () => window.clearTimeout(t);
+  }, [joining]);
+
   const canAttemptMirror = Boolean(
     status?.mirrorConfigured && status?.canMirror
   );
@@ -387,12 +590,13 @@ export function ZoomMirrorProvider({
     expanded,
     error,
     canAttemptMirror,
+    role,
+    publisherDisplayName,
     videoOnCount: faces.length,
     faces,
+    faceJpegs,
     rootRef,
-    startMirror: () => {
-      void startMirror();
-    },
+    startMirror,
     leaveMirror: () => {
       void leaveMirror();
     },
@@ -415,6 +619,8 @@ export function ZoomMirrorToolbar() {
     expanded,
     error,
     canAttemptMirror,
+    role,
+    publisherDisplayName,
     startMirror,
     leaveMirror,
     setExpanded,
@@ -482,6 +688,14 @@ export function ZoomMirrorToolbar() {
             · In-app faces need Meeting SDK credentials
           </span>
         ) : null}
+        {joined && role === "viewer" && publisherDisplayName ? (
+          <span className="text-slate-500">
+            · via {publisherDisplayName}
+          </span>
+        ) : null}
+        {joined && role === "publisher" ? (
+          <span className="text-slate-500">· shared join</span>
+        ) : null}
         {joined ? (
           <button
             type="button"
@@ -507,20 +721,25 @@ export function ZoomMirrorToolbar() {
 function ZoomFaceTile({
   face,
   sdkRoot,
+  jpegDataUrl,
+  mode,
 }: {
   face: ZoomFaceTileModel;
   sdkRoot: HTMLElement | null;
+  jpegDataUrl?: string;
+  mode: "blit" | "jpeg";
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
+    if (mode !== "blit") return;
     const canvas = canvasRef.current;
-    if (!canvas || !sdkRoot) return;
-    canvas.width = ZOOM_FACES_TILE_WIDTH * 2;
-    canvas.height = ZOOM_FACES_TILE_HEIGHT * 2;
+    if (!canvas) return;
+    canvas.width = FACE_JPEG_W;
+    canvas.height = FACE_JPEG_H;
     const handle = startFaceBlit(sdkRoot, face.displayName, canvas);
     return () => handle.stop();
-  }, [face.displayName, face.userId, sdkRoot]);
+  }, [face.displayName, face.userId, mode, sdkRoot]);
 
   return (
     <div
@@ -530,11 +749,21 @@ function ZoomFaceTile({
         height: ZOOM_FACES_TILE_HEIGHT,
       }}
     >
-      <canvas
-        ref={canvasRef}
-        className="zoom-face-tile__canvas"
-        aria-hidden
-      />
+      {mode === "jpeg" && jpegDataUrl ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={jpegDataUrl}
+          alt=""
+          className="zoom-face-tile__canvas"
+          draggable={false}
+        />
+      ) : (
+        <canvas
+          ref={canvasRef}
+          className="zoom-face-tile__canvas"
+          aria-hidden
+        />
+      )}
       <span className="zoom-face-tile__name" title={face.displayName}>
         {face.displayName}
       </span>
@@ -543,13 +772,19 @@ function ZoomFaceTile({
 }
 
 /**
- * Custom landscape face stack (mock match) + offscreen Meeting SDK gallery.
- * Desktop: column LEFT of the table. Phone: strip after Action Log.
+ * Custom landscape face stack + offscreen Meeting SDK gallery (publisher only).
+ * SDK engine is portaled to document.body so column `contain` cannot trap it
+ * into a visible float panel (blank Sanjay tile / shield chrome).
  */
 export function ZoomMirrorFacesFrame() {
-  const { joined, expanded, faces, rootRef } = useZoomMirror();
+  const { joined, expanded, faces, faceJpegs, rootRef, role } = useZoomMirror();
   const show = joined && expanded;
   const [sdkEl, setSdkEl] = useState<HTMLElement | null>(null);
+  const [portalReady, setPortalReady] = useState(false);
+
+  useEffect(() => {
+    setPortalReady(true);
+  }, []);
 
   const setRoot = useCallback(
     (node: HTMLDivElement | null) => {
@@ -560,42 +795,51 @@ export function ZoomMirrorFacesFrame() {
   );
 
   const stackH = stackHeightForTiles(faces.length);
+  const tileMode = role === "publisher" ? "blit" : "jpeg";
+
+  const sdkEngine =
+    portalReady && typeof document !== "undefined"
+      ? createPortal(
+          <div
+            className="zoom-faces-sdk-engine"
+            aria-hidden
+            style={{
+              width: ZOOM_SDK_TILE_WIDTH,
+              height: Math.max(
+                ZOOM_SDK_TILE_HEIGHT,
+                ZOOM_SDK_TILE_HEIGHT * Math.max(faces.length, 1)
+              ),
+            }}
+          >
+            <div
+              ref={setRoot}
+              id="zoom-meeting-sdk-root"
+              className="zoom-faces-sdk-root"
+            />
+          </div>,
+          document.body
+        )
+      : null;
 
   return (
     <aside
       className="zoom-faces-column order-last lg:order-first shrink-0 overflow-hidden flex flex-col items-stretch self-start"
       data-expanded={show ? "true" : "false"}
       data-video-on={faces.length}
+      data-role={role}
       aria-label="Table faces"
       aria-hidden={!show}
       style={
         show
           ? {
               width: ZOOM_FACES_TILE_WIDTH,
-              // Phone CSS max-height clamps; desktop uses content height.
-              minHeight: faces.length > 0 ? stackH : ZOOM_FACES_PHONE_STRIP_HEIGHT,
+              minHeight:
+                faces.length > 0 ? stackH : ZOOM_FACES_PHONE_STRIP_HEIGHT,
             }
           : undefined
       }
     >
-      {/* Offscreen SDK engine — high-res gallery source for blits. */}
-      <div
-        className="zoom-faces-sdk-engine"
-        aria-hidden
-        style={{
-          width: ZOOM_SDK_TILE_WIDTH,
-          height: Math.max(
-            ZOOM_SDK_TILE_HEIGHT,
-            ZOOM_SDK_TILE_HEIGHT * Math.max(faces.length, 1)
-          ),
-        }}
-      >
-        <div
-          ref={setRoot}
-          id="zoom-meeting-sdk-root"
-          className="zoom-faces-sdk-root"
-        />
-      </div>
+      {sdkEngine}
 
       {show ? (
         faces.length > 0 ? (
@@ -607,12 +851,20 @@ export function ZoomMirrorFacesFrame() {
             }}
           >
             {faces.map((face) => (
-              <ZoomFaceTile key={face.userId} face={face} sdkRoot={sdkEl} />
+              <ZoomFaceTile
+                key={face.userId}
+                face={face}
+                sdkRoot={sdkEl}
+                jpegDataUrl={faceJpegs[face.userId]}
+                mode={tileMode}
+              />
             ))}
           </div>
         ) : (
           <p className="text-[10px] text-slate-500 text-center px-1 mt-1 leading-tight">
-            Waiting for cameras…
+            {role === "viewer"
+              ? "Waiting for shared faces…"
+              : "Waiting for cameras…"}
           </p>
         )
       ) : null}
@@ -627,16 +879,19 @@ export function ZoomMirrorFacesFrame() {
 export function ZoomMirrorStrip({
   tournamentId,
   seats,
+  socket,
   onSpeakingUserIds,
 }: {
   tournamentId: string;
   seats: SeatLike[];
+  socket?: Socket | null;
   onSpeakingUserIds: (userIds: string[]) => void;
 }) {
   return (
     <ZoomMirrorProvider
       tournamentId={tournamentId}
       seats={seats}
+      socket={socket ?? null}
       onSpeakingUserIds={onSpeakingUserIds}
     >
       <ZoomMirrorToolbar />
