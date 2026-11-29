@@ -49,6 +49,7 @@ import {
 } from "@/lib/inviteList";
 import { InviteComposeBox } from "@/components/InviteComposeBox";
 import { PlayStatsPanel } from "@/components/PlayStatsPanel";
+import { TournamentResultsModal } from "@/components/TournamentResultsModal";
 import type { PlayerDashboardStats } from "@/lib/playerDashboardStats";
 import {
   nightHasOpenableResults,
@@ -108,6 +109,10 @@ export default function DashboardPage() {
   const [inviteDraftEmail, setInviteDraftEmail] = useState("");
   const [inviteDraftName, setInviteDraftName] = useState("");
   const [inviteError, setInviteError] = useState("");
+  const [resultsModal, setResultsModal] = useState<{
+    tournamentId: string;
+    focusGameNumber: number | null;
+  } | null>(null);
 
   useEffect(() => {
     if (status === "unauthenticated") router.push("/login");
@@ -841,13 +846,19 @@ export default function DashboardPage() {
                 {(canOpenResults || isHost) && (
                   <div className="flex flex-col border-l border-slate-800 shrink-0">
                     {canOpenResults && (
-                      <Link
-                        href={tournamentPath(t.id, "results")}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setResultsModal({
+                            tournamentId: t.id,
+                            focusGameNumber: null,
+                          })
+                        }
                         className="px-3 sm:px-4 py-3 text-sm text-amber-300 hover:bg-slate-800/70 text-center"
                         title="Open tournament results — places and won/lost"
                       >
                         Results
-                      </Link>
+                      </button>
                     )}
                     {isHost && (
                       <>
@@ -882,10 +893,16 @@ export default function DashboardPage() {
                         ? sessionNetCents(game.myPayoutCents, t.buyInCents)
                         : null;
                     return (
-                      <Link
+                      <button
+                        type="button"
                         key={game.id}
-                        href={`/tournament/${t.id}/results?game=${game.gameNumber}`}
-                        className="flex items-center justify-between gap-3 text-sm rounded-md px-1 py-1 hover:bg-slate-800/60"
+                        onClick={() =>
+                          setResultsModal({
+                            tournamentId: t.id,
+                            focusGameNumber: game.gameNumber,
+                          })
+                        }
+                        className="w-full flex items-center justify-between gap-3 text-sm rounded-md px-1 py-1 hover:bg-slate-800/60 text-left"
                       >
                         <span className="text-slate-300">
                           {formatSessionLabelShort(game.gameNumber)}
@@ -904,7 +921,7 @@ export default function DashboardPage() {
                                 }`
                               : "View places"}
                         </span>
-                      </Link>
+                      </button>
                     );
                   })}
                 </div>
@@ -915,6 +932,13 @@ export default function DashboardPage() {
       </div>
         </section>
       </div>
+
+      <TournamentResultsModal
+        open={resultsModal != null}
+        tournamentId={resultsModal?.tournamentId ?? null}
+        focusGameNumber={resultsModal?.focusGameNumber ?? null}
+        onClose={() => setResultsModal(null)}
+      />
     </div>
   );
 }
