@@ -1,9 +1,12 @@
 import { describe, it, expect } from "vitest";
 import {
   decideJoinNight,
+  isLiveGameNight,
   joinPath,
   normalizeJoinCode,
   publicJoinPreview,
+  resumeNightCtaLabel,
+  resumeNightDestination,
   tournamentPath,
 } from "./joinNight";
 
@@ -96,6 +99,45 @@ describe("tournamentPath", () => {
     expect(tournamentPath("abc", "lobby")).toBe("/tournament/abc");
     expect(tournamentPath("abc", "table")).toBe("/tournament/abc/table");
     expect(tournamentPath("abc", "results")).toBe("/tournament/abc/results");
+  });
+});
+
+describe("resumeNightDestination", () => {
+  it("sends live nights with a running game to the table", () => {
+    expect(
+      resumeNightDestination({ status: "RUNNING", hasRunningGame: true })
+    ).toBe("table");
+  });
+
+  it("sends lobby / between-tournaments nights to the lobby", () => {
+    expect(
+      resumeNightDestination({ status: "LOBBY", hasRunningGame: false })
+    ).toBe("lobby");
+    expect(
+      resumeNightDestination({ status: "RUNNING", hasRunningGame: false })
+    ).toBe("lobby");
+  });
+
+  it("sends finished nights to results", () => {
+    expect(
+      resumeNightDestination({ status: "FINISHED", hasRunningGame: false })
+    ).toBe("results");
+  });
+});
+
+describe("resumeNightCtaLabel", () => {
+  it("labels the return CTA for lobby, table, or results", () => {
+    expect(resumeNightCtaLabel("lobby")).toBe("Return to lobby");
+    expect(resumeNightCtaLabel("table")).toBe("Return to table");
+    expect(resumeNightCtaLabel("results")).toBe("View results");
+  });
+});
+
+describe("isLiveGameNight", () => {
+  it("treats lobby and running as live", () => {
+    expect(isLiveGameNight("LOBBY")).toBe(true);
+    expect(isLiveGameNight("RUNNING")).toBe(true);
+    expect(isLiveGameNight("FINISHED")).toBe(false);
   });
 });
 

@@ -50,8 +50,8 @@ export async function GET() {
               },
             },
             games: {
-              where: { status: "FINISHED" },
-              select: { id: true },
+              where: { status: { in: ["FINISHED", "RUNNING"] } },
+              select: { id: true, status: true },
             },
             _count: { select: { players: true } },
           },
@@ -86,11 +86,23 @@ export async function GET() {
 
     const pastPlayers = await listPastPlayers({ userId: session.user.id });
 
+    const tournamentsForDashboard = tournaments.map((t) => {
+      const hasRunningGame = t.games.some((g) => g.status === "RUNNING");
+      const finishedGames = t.games
+        .filter((g) => g.status === "FINISHED")
+        .map((g) => ({ id: g.id }));
+      return {
+        ...t,
+        hasRunningGame,
+        games: finishedGames,
+      };
+    });
+
     return NextResponse.json({
       user,
       stats,
       playStats,
-      tournaments,
+      tournaments: tournamentsForDashboard,
       lastHostedDefaults,
       pastPlayers,
     });
