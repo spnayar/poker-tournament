@@ -931,7 +931,6 @@ export default function TablePage() {
       onPointerDownCapture={unlockTableSounds}
     >
       <div className="flex items-center gap-2 mb-1 shrink-0">
-        <DashboardLink />
         <p className="flex-1 text-center text-amber-400/60 text-[10px] sm:text-xs min-w-0 truncate">
           {LEDGER_DISCLAIMER}
           <span className="text-slate-500">
@@ -961,6 +960,7 @@ export default function TablePage() {
             }}
           />
         )}
+        <DashboardLink openInNewTab={!gameFinished} />
         <SoundToggle enabled={soundEnabled} onToggle={toggleSound} />
       </div>
       {/* Controls only — video lives in the sidebar so the table keeps height. */}
