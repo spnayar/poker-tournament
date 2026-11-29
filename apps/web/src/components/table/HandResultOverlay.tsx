@@ -10,6 +10,7 @@ import {
 import {
   aggregateWinners,
   winnerDetail,
+  winnerDisplayCards,
   winnerHeadline,
 } from "./handResultDisplay";
 import { getAvatarUrl } from "@/lib/utils";
@@ -123,9 +124,10 @@ export function HandResultOverlay({
 
   if (!primary) return null;
 
-  const holeCards = primary.holeCards ?? [];
+  const displayCards = winnerDisplayCards(primary);
   const multi = winners.length > 1;
   const detail = winnerDetail(primary);
+  const fiveCard = displayCards.length >= 5;
 
   return (
     <AnimatePresence>
@@ -140,7 +142,13 @@ export function HandResultOverlay({
         aria-live="polite"
         aria-atomic="true"
       >
-        <div className="table-chrome table-chrome-amber w-full max-w-[17.5rem] sm:max-w-sm rounded-lg px-3 py-2.5 sm:px-4 sm:py-3 shadow-[0_12px_40px_rgba(0,0,0,0.55)]">
+        <div
+          className={`table-chrome table-chrome-amber w-full rounded-lg px-3 py-2.5 sm:px-4 sm:py-3 shadow-[0_12px_40px_rgba(0,0,0,0.55)] !bg-slate-950/95 ${
+            fiveCard
+              ? "max-w-[21rem] sm:max-w-md"
+              : "max-w-[17.5rem] sm:max-w-sm"
+          }`}
+        >
           <div className="flex items-start gap-2.5 sm:gap-3">
             <img
               src={getAvatarUrl(primary.displayName, primary.avatarUrl)}
@@ -157,7 +165,7 @@ export function HandResultOverlay({
               </p>
               <p
                 className={`text-sm sm:text-[0.95rem] leading-snug mt-1 ${
-                  primary.wonByFold && holeCards.length === 0
+                  primary.wonByFold && displayCards.length === 0
                     ? "text-slate-300"
                     : "text-emerald-300 font-medium"
                 }`}
@@ -167,15 +175,27 @@ export function HandResultOverlay({
             </div>
           </div>
 
-          {holeCards.length > 0 ? (
+          {displayCards.length > 0 ? (
             <div className="mt-2.5 flex justify-center">
-              <div className="flex gap-1.5 sm:gap-2">
-                {holeCards.slice(0, 2).map((card, i) => (
+              <div
+                className={`flex ${
+                  fiveCard
+                    ? "gap-1 sm:gap-1.5"
+                    : "gap-1.5 sm:gap-2"
+                }`}
+                aria-label="Winning hand"
+              >
+                {displayCards.map((card, i) => (
                   <PlayingCard
                     key={`${card}-${i}`}
                     card={card}
                     delay={0}
                     animateDeal={false}
+                    className={
+                      fiveCard
+                        ? "scale-[0.88] sm:scale-95 origin-center"
+                        : undefined
+                    }
                   />
                 ))}
               </div>
@@ -185,7 +205,7 @@ export function HandResultOverlay({
           {multi ? (
             <div className="border-t border-slate-700/80 pt-2 mt-2.5 space-y-1">
               {winners.slice(1).map((w) => {
-                const otherHoles = w.holeCards?.slice(0, 2) ?? [];
+                const otherCards = winnerDisplayCards(w);
                 return (
                   <div
                     key={w.seatId}
@@ -203,9 +223,9 @@ export function HandResultOverlay({
                         {winnerDetail(w)}
                       </p>
                     </div>
-                    {otherHoles.length > 0 ? (
-                      <div className="shrink-0 flex gap-0.5 scale-[0.55] origin-right">
-                        {otherHoles.map((card, i) => (
+                    {otherCards.length > 0 ? (
+                      <div className="shrink-0 flex gap-0.5 scale-[0.48] sm:scale-[0.55] origin-right">
+                        {otherCards.map((card, i) => (
                           <PlayingCard
                             key={`${w.seatId}-${card}-${i}`}
                             card={card}

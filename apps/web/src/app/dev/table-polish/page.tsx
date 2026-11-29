@@ -82,13 +82,14 @@ export default function TablePolishPreviewPage() {
   const showdownShown: ShownHand[] = [
     {
       seatId: 0,
-      holeCards: ["As", "Qs"],
-      bestHand: ["As", "Ah", "Qs", "Kd", "7c"],
+      holeCards: ["5s", "8c"],
+      // Engine best-five: pair grouped first, then kickers by rank.
+      bestHand: ["5s", "5d", "Jc", "9c", "8c"],
     },
     {
       seatId: 2,
       holeCards: ["Kh", "7h"],
-      bestHand: ["Ah", "Kd", "Kh", "7c", "7h"],
+      bestHand: ["Kh", "Kd", "7h", "7c", "Ah"],
     },
   ];
   const showdownResult: HandResult = {
@@ -97,18 +98,18 @@ export default function TablePolishPreviewPage() {
     winners: [
       {
         seatId: 0,
-        displayName: "You",
+        displayName: "Sanjay",
         avatarUrl: null,
-        amount: 900,
+        amount: 400,
         potIndex: 0,
-        handName: "Pair, Aces",
+        handName: "Pair, 5's",
       },
     ],
     shownCards: showdownShown,
   };
   const shownCards: ShownHand[] =
     preview === "showdown" ? showdownShown : [];
-  const heroCards = preview === "showdown" ? ["As", "Qs"] : ["2c", "2d"];
+  const heroCards = preview === "showdown" ? ["5s", "8c"] : ["2c", "2d"];
 
   useLayoutEffect(() => {
     const table = tableAlignRef.current;
@@ -362,16 +363,16 @@ export default function TablePolishPreviewPage() {
                   seats={seats}
                   board={
                     preview === "showdown"
-                      ? ["Ah", "Kd", "7c", "2s", "9h"]
+                      ? ["5d", "2h", "9c", "Jc", "3d"]
                       : ["Ah", "Kd", "7c", "Ts"]
                   }
                   pots={[
                     {
-                      amount: preview === "showdown" ? 900 : 450,
+                      amount: preview === "showdown" ? 400 : 450,
                       eligibleSeatIds: seats.map((s) => s.seatId),
                     },
                   ]}
-                  totalPot={preview === "showdown" ? 900 : 450}
+                  totalPot={preview === "showdown" ? 400 : 450}
                   myUserId={ME}
                   myCards={heroCards}
                   shownCards={shownCards}
