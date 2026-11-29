@@ -24,8 +24,8 @@ export function showSeatHoleCards(seat: {
 
 /**
  * How opponent hole cards appear on a seat (hero uses the full hole-card row).
- * Mid-hand always keeps the avatar as the seat face — backs tuck behind it,
- * never replace it (QA F3). Fan only at showdown when cards are revealed.
+ * Mid-hand always keeps the avatar as the seat face — backs sit beside it
+ * (never cover the face; QA F3). Fan only at showdown when cards are revealed.
  * Face-down / undefined until reveal — never leak opponent ranks/suits.
  */
 export type OpponentHolePresentation = "hidden" | "tucked-backs" | "fan-reveal";

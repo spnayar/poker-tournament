@@ -41,11 +41,21 @@ describe("showSeatHoleCards", () => {
 });
 
 describe("opponentHolePresentation", () => {
-  it("tucks face-down backs mid-hand so the avatar stays the seat face (F3)", () => {
+  it("keeps face-down backs mid-hand so the avatar stays the seat face (F3)", () => {
     expect(
       opponentHolePresentation({
         folded: false,
         revealHoleCards: false,
+        showCards: false,
+      })
+    ).toBe("tucked-backs");
+  });
+
+  it("does not fan mid-hand even if reveal is requested without showCards", () => {
+    expect(
+      opponentHolePresentation({
+        folded: false,
+        revealHoleCards: true,
         showCards: false,
       })
     ).toBe("tucked-backs");
