@@ -631,17 +631,11 @@ export default function TournamentLobbyPage() {
       <div className="flex flex-wrap gap-3">
         {isHost && !runningGame && tournament.players.length >= 1 && (
           <button
-            onClick={() =>
-              openOrStart(tournament.players.length >= 2 ? "start" : "open")
-            }
+            onClick={() => openOrStart("open")}
             disabled={actionLoading}
             className="flex-1 py-3 bg-amber-600 hover:bg-amber-500 rounded-lg font-semibold disabled:opacity-50 min-w-[140px]"
           >
-            {tournament.players.length < 2
-              ? "Sit at table"
-              : gamesPlayed === 0
-                ? "Start Tournament 1"
-                : `Start Tournament ${gamesPlayed + 1}`}
+            Sit at the table
           </button>
         )}
         {isHost && gamesPlayed > 0 && !runningGame && (
@@ -664,17 +658,18 @@ export default function TournamentLobbyPage() {
         )}
       </div>
 
-      {tournament.players.length < 2 && isHost && gamesPlayed === 0 && (
+      {isHost && !runningGame && tournament.players.length >= 1 && (
         <p className="text-slate-400 text-sm text-center mt-4">
-          You can sit at the table alone and wait. Invite friends or share the
-          join code — Start randomizes seats once two or more are in.
+          {tournament.players.length < 2
+            ? "Sit alone and wait — invite friends or share the join code. On the table, randomize seats and dealer once two or more are in."
+            : "Opens the table without dealing. On the table, randomize seats and dealer when everyone is ready — that starts the tournament."}
         </p>
       )}
 
       {gamesPlayed > 0 && !isHost && !runningGame && (
         <p className="text-slate-400 text-sm text-center mt-4">
-          Waiting for the host to start the next tournament… you&apos;ll join the
-          table automatically.
+          Waiting for the host to open the table… you&apos;ll join
+          automatically.
         </p>
       )}
     </div>
