@@ -13,6 +13,8 @@ export type SendAppEmailInput = {
   subject: string;
   html: string;
   text?: string;
+  /** Optional From override (e.g. night recap → The Poker Table Club). */
+  from?: string;
 };
 
 export type SendAppEmailResult =
@@ -32,7 +34,7 @@ export async function sendAppEmail(
   input: SendAppEmailInput
 ): Promise<SendAppEmailResult> {
   const apiKey = process.env["RESEND_API_KEY"]?.trim();
-  const from = getEmailFromAddress();
+  const from = input.from?.trim() || getEmailFromAddress();
 
   if (!apiKey) {
     console.warn("[mailer] RESEND_API_KEY missing; email not sent", {

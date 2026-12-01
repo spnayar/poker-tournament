@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  ALL_IN_HOLE_PAUSE_MS,
   FLOP_CARD_STAGGER_SEC,
   getBoardRevealSchedule,
   getBoardRevealTotalMs,
@@ -47,7 +48,7 @@ describe("getBoardRevealSchedule", () => {
     expect(STREET_CARD_STAGGER_SEC).toBeLessThan(0.6);
   });
 
-  it("runs out preflop all-ins as flop, pause, turn, pause, river", () => {
+  it("runs out preflop all-ins after hole pause then flop/turn/river", () => {
     const schedule = getBoardRevealSchedule(0, [
       "As",
       "Kd",
@@ -55,17 +56,26 @@ describe("getBoardRevealSchedule", () => {
       "2h",
       "9s",
     ]);
-    const flopDone = RUNOUT_FLOP_CARD_STAGGER_SEC * 2;
+    const holePause = ALL_IN_HOLE_PAUSE_MS / 1000;
+    const flopDone = holePause + RUNOUT_FLOP_CARD_STAGGER_SEC * 2;
     const turnAt = flopDone + RUNOUT_STREET_PAUSE_SEC;
     const riverAt = turnAt + RUNOUT_STREET_PAUSE_SEC;
     expect(schedule).toEqual([
-      { slot: 0, delayMs: 0 },
-      { slot: 1, delayMs: Math.round(RUNOUT_FLOP_CARD_STAGGER_SEC * 1000) },
-      { slot: 2, delayMs: Math.round(RUNOUT_FLOP_CARD_STAGGER_SEC * 2000) },
+      { slot: 0, delayMs: Math.round(holePause * 1000) },
+      {
+        slot: 1,
+        delayMs: Math.round((holePause + RUNOUT_FLOP_CARD_STAGGER_SEC) * 1000),
+      },
+      {
+        slot: 2,
+        delayMs: Math.round(
+          (holePause + RUNOUT_FLOP_CARD_STAGGER_SEC * 2) * 1000
+        ),
+      },
       { slot: 3, delayMs: Math.round(turnAt * 1000) },
       { slot: 4, delayMs: Math.round(riverAt * 1000) },
     ]);
-    // Street pauses are the dramatic beats — not dumping all five at once.
+    expect(ALL_IN_HOLE_PAUSE_MS).toBe(1500);
     expect(RUNOUT_STREET_PAUSE_SEC).toBe(1.5);
     expect(schedule[3]!.delayMs - schedule[2]!.delayMs).toBe(
       Math.round(RUNOUT_STREET_PAUSE_SEC * 1000)
@@ -75,7 +85,7 @@ describe("getBoardRevealSchedule", () => {
     );
   });
 
-  it("pauses between turn and river on flop all-ins", () => {
+  it("pauses for holes then between turn and river on flop all-ins", () => {
     const schedule = getBoardRevealSchedule(3, [
       "As",
       "Kd",
@@ -83,9 +93,16 @@ describe("getBoardRevealSchedule", () => {
       "2h",
       "9s",
     ]);
+    const holePause = ALL_IN_HOLE_PAUSE_MS / 1000;
     expect(schedule).toEqual([
-      { slot: 3, delayMs: Math.round(RUNOUT_STREET_PAUSE_SEC * 1000) },
-      { slot: 4, delayMs: Math.round(RUNOUT_STREET_PAUSE_SEC * 2000) },
+      {
+        slot: 3,
+        delayMs: Math.round((holePause + RUNOUT_STREET_PAUSE_SEC) * 1000),
+      },
+      {
+        slot: 4,
+        delayMs: Math.round((holePause + RUNOUT_STREET_PAUSE_SEC * 2) * 1000),
+      },
     ]);
   });
 });

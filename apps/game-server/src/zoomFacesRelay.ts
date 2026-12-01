@@ -179,7 +179,26 @@ export async function handleZoomFacesClaim(opts: {
     socketId: socket.id,
     claimedAt: Date.now(),
   };
-  await writePublisher(redis, tournamentId, record);
+  // Atomic NX claim — prevents two browsers both becoming The Poker Table Club.
+  const claimed = await redis.set(
+    zoomFacesPublisherKey(tournamentId),
+    JSON.stringify(record),
+    "EX",
+    PUBLISHER_TTL_SEC,
+    "NX"
+  );
+  if (claimed !== "OK") {
+    const winner = await readPublisher(redis, tournamentId);
+    if (winner && winner.userId !== userId) {
+      subSet(tournamentId).add(socket.id);
+      socket.data.zoomFacesRole = "viewer";
+      emitStatusToSocket(socket, tournamentId, winner, "viewer");
+      broadcastStatus(io, tournamentId, winner);
+      return;
+    }
+    // Same user won a parallel claim — refresh record.
+    await writePublisher(redis, tournamentId, record);
+  }
   subSet(tournamentId).delete(socket.id);
   socket.data.zoomFacesRole = "publisher";
   emitStatusToSocket(socket, tournamentId, record, "publisher");

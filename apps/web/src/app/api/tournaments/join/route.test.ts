@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { consume, findUnique, getServerSession } = vi.hoisted(() => ({
+const { consume, findUnique, update, getServerSession } = vi.hoisted(() => ({
   consume: vi.fn(),
   findUnique: vi.fn(),
+  update: vi.fn(),
   getServerSession: vi.fn(),
 }));
 
@@ -20,7 +21,7 @@ vi.mock("next-auth", () => ({
 
 vi.mock("@poker/db", () => ({
   prisma: {
-    tournament: { findUnique },
+    tournament: { findUnique, update },
     game: { findFirst: vi.fn() },
     tournamentPlayer: { create: vi.fn() },
   },
@@ -35,6 +36,7 @@ const preview = {
   inviteCode: "XK7M",
   buyInCents: 2000,
   maxPlayers: 9,
+  payoutPercents: [70, 30],
   host: { displayName: "Sanjay" },
   players: [],
 };
@@ -43,9 +45,11 @@ describe("join routes", () => {
   beforeEach(() => {
     consume.mockReset();
     findUnique.mockReset();
+    update.mockReset();
     getServerSession.mockReset();
     consume.mockResolvedValue({ allowed: true, retryAfterSec: 900 });
     findUnique.mockResolvedValue(preview);
+    update.mockResolvedValue(preview);
     getServerSession.mockResolvedValue({ user: { id: "user-1" } });
   });
 

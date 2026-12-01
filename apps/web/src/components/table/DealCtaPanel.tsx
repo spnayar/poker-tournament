@@ -59,22 +59,22 @@ export function DealCtaPanel({
           : "border-amber-500/40 shadow-[0_12px_40px_rgba(0,0,0,0.45)]"
       } ${
         compact
-          ? "px-3 py-2.5 sm:px-4 sm:py-3"
-          : "max-w-[17.5rem] sm:max-w-sm px-3.5 py-3 sm:px-5 sm:py-3.5"
+          ? "px-2.5 py-1.5 sm:px-3 sm:py-2"
+          : "max-w-[15rem] sm:max-w-xs px-3 py-2 sm:px-3.5 sm:py-2.5"
       }`}
       data-deal-cta
     >
       <div className="text-center">
         <p
-          className={`font-bold leading-tight ${
+          className={`font-semibold leading-tight ${
             canDeal ? "text-emerald-300" : "text-amber-200"
-          } ${compact ? "text-base sm:text-lg" : "text-lg sm:text-xl"}`}
+          } ${compact ? "text-xs sm:text-sm" : "text-sm sm:text-base"}`}
         >
           {title}
         </p>
         <p
-          className={`text-slate-300 mt-1 leading-snug ${
-            compact ? "text-xs sm:text-sm" : "text-sm"
+          className={`text-slate-400 mt-0.5 leading-snug ${
+            compact ? "text-[10px] sm:text-xs" : "text-xs"
           }`}
         >
           {hint}
@@ -82,13 +82,13 @@ export function DealCtaPanel({
       </div>
 
       {canDeal ? (
-        <div className={`flex justify-center ${compact ? "mt-2.5" : "mt-3"}`}>
+        <div className={`flex justify-center ${compact ? "mt-1.5" : "mt-2"}`}>
           <button
             type="button"
             onClick={onDeal}
             disabled={pending}
             aria-label={dealAria}
-            className={`min-w-[8.5rem] sm:min-w-[10rem] px-5 sm:px-6 py-2 sm:py-2.5 bg-emerald-600 hover:bg-emerald-500 rounded-lg font-bold text-sm sm:text-base text-white whitespace-nowrap disabled:opacity-50 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400/70 ${
+            className={`min-w-[7rem] sm:min-w-[8.5rem] px-4 sm:px-5 py-1.5 sm:py-2 bg-emerald-600 hover:bg-emerald-500 rounded-lg font-bold text-xs sm:text-sm text-white whitespace-nowrap disabled:opacity-50 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400/70 ${
               pending ? "" : "deal-btn-pulse"
             }`}
           >
@@ -98,7 +98,7 @@ export function DealCtaPanel({
       ) : (
         <div
           className={`flex items-center justify-center gap-1.5 ${
-            compact ? "mt-2" : "mt-2.5"
+            compact ? "mt-1.5" : "mt-2"
           }`}
         >
           <span

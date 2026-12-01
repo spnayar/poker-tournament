@@ -60,6 +60,8 @@ interface PlayerSeatProps {
   isSpeaking?: boolean;
   /** Between-hands showdown winner highlight (emerald). */
   isWinner?: boolean;
+  /** Hide Out badges until all-in runout / board reveal finishes. */
+  suppressOutBadge?: boolean;
   onSkip?: (seatId: number) => void;
   onUnskip?: (seatId: number) => void;
 }
@@ -80,6 +82,7 @@ export function PlayerSeat({
   actionSecondsLeft = null,
   isSpeaking = false,
   isWinner = false,
+  suppressOutBadge = false,
   onSkip,
   onUnskip,
 }: PlayerSeatProps) {
@@ -111,10 +114,11 @@ export function PlayerSeat({
   }, [menuOpen]);
 
   const visualKind = seatVisualKind(seat);
-  const isOut = visualKind === "out";
+  const isEliminated = visualKind === "out";
+  const isOut = isEliminated && !suppressOutBadge;
   const isNextTourny = visualKind === "next";
   const isFolded = visualKind === "folded";
-  const isInactiveSeat = isOut || isNextTourny;
+  const isInactiveSeat = isEliminated || isNextTourny;
   const holeCards = myCards ?? [];
   // Busted / folded / next-tourney seats watch with no cards.
   const cardsToShow =
@@ -128,8 +132,9 @@ export function PlayerSeat({
 
   // Out / Next beat Away. Folded is a separate hand-state (not Away).
   // Host sit-out and disconnect both surface as Away.
+  // Delay Out label until all-in runout / winner UI is ready.
   const statusBadge =
-    visualKind === "out"
+    isOut
       ? "out"
       : visualKind === "next"
         ? "next"
@@ -230,7 +235,37 @@ export function PlayerSeat({
     isFolded || isInactiveSeat ? "text-slate-500" : "text-slate-100";
   const chipClass = isFolded || isNextTourny ? "text-slate-500" : "text-amber-400";
 
+  // Bigger default avatars; scale down when the table is crowded.
+  const avatarClass =
+    seatCount >= 8
+      ? compact
+        ? "w-7 h-7 sm:w-8 sm:h-8"
+        : "w-8 h-8 sm:w-9 sm:h-9"
+      : seatCount >= 6
+        ? compact
+          ? "w-8 h-8 sm:w-9 sm:h-9"
+          : "w-9 h-9 sm:w-10 sm:h-10"
+        : compact
+          ? "w-9 h-9 sm:w-10 sm:h-10"
+          : "w-10 h-10 sm:w-11 sm:h-11";
+
+  const timerBadge =
+    isActive && actionSecondsLeft != null && actionSecondsLeft > 0 ? (
+      <span
+        className={`absolute -top-2.5 right-0 z-30 px-1.5 py-0.5 rounded-md text-[10px] font-mono font-bold shadow-md ${
+          actionSecondsLeft <= 10
+            ? "bg-red-600 text-white"
+            : "bg-slate-900 text-amber-300 border border-amber-500/40"
+        }`}
+        aria-label={`${actionSecondsLeft} seconds left`}
+      >
+        {actionSecondsLeft}s
+      </span>
+    ) : null;
+
   const seatPod = (
+      <div className="relative">
+        {timerBadge}
       <div
         className={`relative z-10 flex items-center gap-1.5 rounded-full pl-0.5 pr-2.5 py-0.5 border shadow-[0_4px_14px_rgba(0,0,0,0.45)] ${
           isActive && !isFolded && !isInactiveSeat
@@ -259,7 +294,7 @@ export function PlayerSeat({
           <img
             src={getAvatarUrl(seat.displayName, seat.avatarUrl)}
             alt=""
-            className={`relative z-10 w-8 h-8 sm:w-9 sm:h-9 rounded-full border-2 bg-slate-800 object-cover ${
+            className={`relative z-10 ${avatarClass} rounded-full border-2 bg-slate-800 object-cover ${
               isFolded || isInactiveSeat
                 ? "border-slate-600 grayscale"
                 : statusBadge
@@ -379,18 +414,7 @@ export function PlayerSeat({
               )
             : null}
         </div>
-
-        {isActive && actionSecondsLeft != null && actionSecondsLeft > 0 ? (
-          <span
-            className={`shrink-0 px-1.5 py-0.5 rounded-md text-[10px] font-mono font-bold ${
-              actionSecondsLeft <= 10
-                ? "bg-red-600 text-white"
-                : "bg-slate-900 text-amber-300 border border-amber-500/40"
-            }`}
-          >
-            {actionSecondsLeft}s
-          </span>
-        ) : null}
+      </div>
       </div>
   );
 
@@ -504,6 +528,8 @@ interface PokerTableProps {
   speakingUserIds?: string[];
   /** Seat ids that won the last hand (showdown / fold-win highlight). */
   winningSeatIds?: number[];
+  /** Hide Out badges until board reveal / winner UI is ready. */
+  suppressOutBadges?: boolean;
   onSkipPlayer?: (seatId: number) => void;
   onUnskipPlayer?: (seatId: number) => void;
 }
@@ -531,6 +557,7 @@ export function PokerTable({
   actionTimerPausedRemainingMs = null,
   speakingUserIds = [],
   winningSeatIds = [],
+  suppressOutBadges = false,
   onSkipPlayer,
   onUnskipPlayer,
 }: PokerTableProps) {
@@ -756,6 +783,7 @@ export function PokerTable({
             isHost={isHost}
             isSpeaking={(speakingUserIds ?? []).includes(seat.userId)}
             isWinner={winningSeatIds.includes(seat.seatId)}
+            suppressOutBadge={suppressOutBadges}
             actionSecondsLeft={
               seat.seatId === currentActorSeat ? actionSecondsLeft : null
             }

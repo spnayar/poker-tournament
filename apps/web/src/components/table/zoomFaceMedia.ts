@@ -56,63 +56,75 @@ export type FaceMediaLookup = {
   userId?: number | null;
 };
 
-function mediaFromHost(
+function collectMediaInHost(
   host: Element | null | undefined
-): HTMLVideoElement | HTMLCanvasElement | null {
-  if (!host) return null;
+): Array<HTMLVideoElement | HTMLCanvasElement> {
+  const out: Array<HTMLVideoElement | HTMLCanvasElement> = [];
+  if (!host) return out;
   if (host instanceof HTMLVideoElement || host instanceof HTMLCanvasElement) {
-    return host;
+    out.push(host);
+    return out;
   }
 
-  const direct = host.querySelector("video, canvas");
-  if (
-    direct instanceof HTMLVideoElement ||
-    direct instanceof HTMLCanvasElement
-  ) {
-    return direct;
-  }
+  const pushAll = (scope: ParentNode) => {
+    for (const el of Array.from(scope.querySelectorAll("video, canvas"))) {
+      if (el instanceof HTMLVideoElement || el instanceof HTMLCanvasElement) {
+        out.push(el);
+      }
+    }
+  };
+
+  pushAll(host);
 
   // Component View may stash the canvas in an open shadow root.
   const shadow = (host as HTMLElement).shadowRoot;
-  if (shadow) {
-    const shadowed = shadow.querySelector("video, canvas");
-    if (
-      shadowed instanceof HTMLVideoElement ||
-      shadowed instanceof HTMLCanvasElement
-    ) {
-      return shadowed;
+  if (shadow) pushAll(shadow);
+
+  // Same-origin iframes (rare) — best-effort.
+  for (const iframe of Array.from(host.querySelectorAll("iframe"))) {
+    try {
+      const doc = iframe.contentDocument;
+      if (doc) pushAll(doc);
+    } catch {
+      /* cross-origin */
     }
   }
 
-  // Walk light-DOM children (attachVideo injects canvas as a child).
-  for (const child of Array.from(host.children)) {
-    if (
-      child instanceof HTMLVideoElement ||
-      child instanceof HTMLCanvasElement
-    ) {
-      return child;
-    }
-    const nested = child.querySelector?.("video, canvas");
-    if (
-      nested instanceof HTMLVideoElement ||
-      nested instanceof HTMLCanvasElement
-    ) {
-      return nested;
-    }
-  }
+  return out;
+}
 
-  return null;
+function mediaFromHost(
+  host: Element | null | undefined
+): HTMLVideoElement | HTMLCanvasElement | null {
+  return pickBestMedia(collectMediaInHost(host));
 }
 
 function ariaLabelMatches(el: Element, key: string): boolean {
   const label = el.getAttribute("aria-label") ?? "";
-  if (!label) return false;
-  // Component View: `Video for ${displayName}`
+  if (!label || !key) return false;
+  // Component View: `Video for ${displayName}` (sometimes with host/role suffix)
   const stripped = label.replace(/^video\s+for\s+/i, "");
-  return (
-    normalizeZoomDisplayName(stripped) === key ||
-    normalizeZoomDisplayName(label) === key
-  );
+  const normalized = normalizeZoomDisplayName(stripped);
+  const full = normalizeZoomDisplayName(label);
+  if (normalized === key || full === key) return true;
+  // Fuzzy: roster "sanjay nayar" vs DOM "sanjay nayar host" / "sanjay nayar (me)"
+  if (normalized.startsWith(key + " ") || key.startsWith(normalized + " ")) {
+    return true;
+  }
+  return false;
+}
+
+/** Prefer a live canvas/video with drawable pixels over empty placeholders. */
+function pickBestMedia(
+  candidates: Array<HTMLVideoElement | HTMLCanvasElement | null | undefined>
+): HTMLVideoElement | HTMLCanvasElement | null {
+  let fallback: HTMLVideoElement | HTMLCanvasElement | null = null;
+  for (const c of candidates) {
+    if (!c) continue;
+    if (!fallback) fallback = c;
+    if (mediaHasPixels(c)) return c;
+  }
+  return fallback;
 }
 
 /**

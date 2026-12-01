@@ -60,11 +60,12 @@ function SuitMark({
         </svg>
       );
     case "c":
+      // Wider classic club (three fat lobes + stem) — prior path looked skinny/chick-like.
       return (
         <svg viewBox="0 0 24 24" className={svgClass} aria-hidden focusable="false">
           <path
             fill="currentColor"
-            d="M12 3a3.4 3.4 0 0 0-.2 6.8A3.5 3.5 0 0 0 7 14.2c0 1.9 1.5 3.3 3.4 3.3.6 0 1.2-.1 1.7-.4V20H9.2v1.4h5.6V20H12.9v-2.9c.5.3 1.1.4 1.7.4 1.9 0 3.4-1.4 3.4-3.3a3.5 3.5 0 0 0-4.8-4.4A3.4 3.4 0 0 0 12 3z"
+            d="M12 2.2c-2.35 0-4.25 1.9-4.25 4.25 0 .55.11 1.08.3 1.56A4.35 4.35 0 0 0 3.4 12.3c0 2.4 1.95 4.35 4.35 4.35.9 0 1.74-.28 2.44-.75V18.6H7.3v1.7h9.4v-1.7h-2.9v-2.7c.7.47 1.54.75 2.44.75 2.4 0 4.35-1.95 4.35-4.35a4.35 4.35 0 0 0-4.65-4.29c.19-.48.3-1.01.3-1.56C16.25 4.1 14.35 2.2 12 2.2z"
           />
         </svg>
       );

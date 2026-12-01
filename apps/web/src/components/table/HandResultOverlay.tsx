@@ -136,23 +136,23 @@ export function HandResultOverlay({
     <AnimatePresence>
       <motion.div
         key={`winner-${result.handNumber ?? primary.seatId}-${primary.amount}`}
-        className="pointer-events-none absolute inset-0 z-40 flex items-center justify-center p-2 sm:p-3"
-        initial={{ opacity: 0, y: 10 }}
+        className="pointer-events-none absolute inset-x-0 top-0 z-40 flex items-start justify-center pt-1 sm:pt-2 px-2 sm:px-3"
+        initial={{ opacity: 0, y: -8 }}
         animate={{ opacity: 1, y: 0 }}
-        exit={{ opacity: 0, y: 6 }}
+        exit={{ opacity: 0, y: -4 }}
         transition={{ duration: WINNER_ENTER_MS / 1000, ease: "easeOut" }}
         role="status"
         aria-live="polite"
         aria-atomic="true"
       >
         <div
-          className={`flex flex-col items-stretch gap-2 w-full ${
+          className={`flex flex-col items-stretch gap-1.5 w-full ${
             fiveCard
-              ? "max-w-[21rem] sm:max-w-md"
-              : "max-w-[17.5rem] sm:max-w-sm"
+              ? "max-w-[18rem] sm:max-w-sm"
+              : "max-w-[15.5rem] sm:max-w-xs"
           }`}
         >
-          <div className="table-chrome table-chrome-amber w-full rounded-lg px-3 py-2.5 sm:px-4 sm:py-3 shadow-[0_12px_40px_rgba(0,0,0,0.55)] !bg-slate-950/95">
+          <div className="table-chrome table-chrome-amber w-full rounded-lg px-2.5 py-2 sm:px-3 sm:py-2.5 shadow-[0_12px_40px_rgba(0,0,0,0.55)] !bg-slate-950/92">
             <div className="flex items-start gap-2.5 sm:gap-3">
               <img
                 src={getAvatarUrl(primary.displayName, primary.avatarUrl)}

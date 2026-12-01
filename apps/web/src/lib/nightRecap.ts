@@ -14,7 +14,7 @@ import {
 } from "@poker/protocol";
 import { formatRankDisplay } from "./cardDisplay";
 import { sendAppEmail } from "./mailer";
-import { formatCents, LEDGER_DISCLAIMER } from "./utils";
+import { formatCents } from "./utils";
 import {
   absoluteAppUrl,
   clubEmailHtml,
@@ -26,6 +26,7 @@ import {
 } from "./emailLayout";
 import {
   formatSettleUpMethod,
+  formatSettleUpMethodHtml,
   SETTLE_UP_DISCLAIMER,
 } from "./settleUp";
 import { formatFinishPlace, formatSessionLabelShort } from "./labels";
@@ -126,7 +127,6 @@ export function buildNightRecapHtml(payload: NightRecapPayload): string {
       emailCta(payload.createUrl, "Run your own game night"),
       instagramFollowHtml(),
       emailFinePrint(SETTLE_UP_DISCLAIMER),
-      emailFinePrint(LEDGER_DISCLAIMER),
     ].join("\n    "),
   });
 }
@@ -236,8 +236,7 @@ export function buildNightRecapText(payload: NightRecapPayload): string {
     "",
     `Run your own game night: ${payload.createUrl}`,
     `Follow @${CLUB_INSTAGRAM_HANDLE} on Instagram: ${CLUB_INSTAGRAM_URL}`,
-    SETTLE_UP_DISCLAIMER,
-    LEDGER_DISCLAIMER
+    SETTLE_UP_DISCLAIMER
   );
   return lines.join("\n");
 }
@@ -264,7 +263,7 @@ function renderSettlementBlock(payload: NightRecapPayload): string {
           const methods = payload.settleUpByUserId[t.toUserId] ?? [];
           const how =
             methods.length > 0
-              ? `<br/><span style="color:#94a3b8;font-size:12px;">Pay ${escapeHtml(t.toDisplayName)} via ${methods.map((m) => escapeHtml(formatSettleUpMethod(m))).join(" · ")}</span>`
+              ? `<br/><span style="color:#94a3b8;font-size:12px;">Pay ${escapeHtml(t.toDisplayName)} via ${methods.map((m) => formatSettleUpMethodHtml(m)).join(" · ")}</span>`
               : `<br/><span style="color:#64748b;font-size:12px;">${escapeHtml(t.toDisplayName)} hasn't set a settle-up method yet — ask them.</span>`;
           return `<li><strong style="color:#e2e8f0;">${escapeHtml(t.fromDisplayName)}</strong> pays <strong style="color:#e2e8f0;">${escapeHtml(t.toDisplayName)}</strong> <span style="color:#fbbf24;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;">${escapeHtml(formatCents(t.amountCents))}</span>${how}</li>`;
         })
@@ -291,7 +290,7 @@ function renderOwedMethods(payload: NightRecapPayload): string {
       const methods = payload.settleUpByUserId[row.userId] ?? [];
       const detail =
         methods.length > 0
-          ? methods.map((m) => escapeHtml(formatSettleUpMethod(m))).join(" · ")
+          ? methods.map((m) => formatSettleUpMethodHtml(m)).join(" · ")
           : `<span style="color:#64748b;">No method on profile yet</span>`;
       return `<li style="margin:0 0 6px;"><strong style="color:#e2e8f0;">${escapeHtml(row.displayName)}</strong> is owed <span style="color:#34d399;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;">${escapeHtml(formatCents(row.netCents))}</span><br/><span style="color:#94a3b8;font-size:12px;">${detail}</span></li>`;
     })
@@ -326,11 +325,78 @@ export function formatCardsPlain(cards: Card[]): string {
 
 function namedCountLine(rows: NightRecapNamedCount[]): string {
   return rows
-    .map(
-      (r) =>
-        `<strong style="color:#e2e8f0;">${escapeHtml(r.displayName)}</strong> ${r.count}`
-    )
+    .map((r) => {
+      const countLabel =
+        Number.isInteger(r.count) ? String(r.count) : r.count.toFixed(1);
+      return `<strong style="color:#e2e8f0;">${escapeHtml(r.displayName)}</strong> ${countLabel}`;
+    })
     .join(" · ");
+}
+
+const PIE_COLORS = [
+  "#34d399",
+  "#fbbf24",
+  "#38bdf8",
+  "#f472b6",
+  "#a78bfa",
+  "#fb923c",
+  "#94a3b8",
+  "#4ade80",
+];
+
+/** Simple SVG pie of hands won vs total hands (split pots use fractional wins). */
+export function renderHandsWonPie(stats: NightRecapStats): string {
+  const total = Math.max(stats.totalHands, 0);
+  if (total <= 0 || stats.handsWon.length === 0) return "";
+
+  const slices = stats.handsWon.filter((r) => r.count > 0);
+  const wonSum = slices.reduce((s, r) => s + r.count, 0);
+  // Remainder (hands with no primary winner attribution) stays dark slate.
+  const cx = 60;
+  const cy = 60;
+  const r = 52;
+  let angle = -Math.PI / 2;
+  const paths: string[] = [];
+
+  const addSlice = (value: number, color: string) => {
+    if (value <= 0) return;
+    const sweep = (value / total) * Math.PI * 2;
+    const end = angle + sweep;
+    const x1 = cx + r * Math.cos(angle);
+    const y1 = cy + r * Math.sin(angle);
+    const x2 = cx + r * Math.cos(end);
+    const y2 = cy + r * Math.sin(end);
+    const large = sweep > Math.PI ? 1 : 0;
+    paths.push(
+      `<path d="M ${cx} ${cy} L ${x1.toFixed(2)} ${y1.toFixed(2)} A ${r} ${r} 0 ${large} 1 ${x2.toFixed(2)} ${y2.toFixed(2)} Z" fill="${color}"/>`
+    );
+    angle = end;
+  };
+
+  slices.forEach((row, i) => {
+    addSlice(row.count, PIE_COLORS[i % PIE_COLORS.length]!);
+  });
+  if (wonSum < total - 0.001) {
+    addSlice(total - wonSum, "#1e293b");
+  }
+
+  const legend = slices
+    .map((row, i) => {
+      const pct = Math.round((row.count / total) * 100);
+      const countLabel = Number.isInteger(row.count)
+        ? String(row.count)
+        : row.count.toFixed(1);
+      return `<span style="display:inline-block;margin:0 8px 4px 0;"><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${PIE_COLORS[i % PIE_COLORS.length]};margin-right:4px;"></span>${escapeHtml(row.displayName)} ${countLabel} (${pct}%)</span>`;
+    })
+    .join("");
+
+  return `<div style="margin-top:10px;">
+      <svg width="120" height="120" viewBox="0 0 120 120" role="img" aria-label="Hands won pie chart" style="display:block;margin:0 auto 8px;">
+        <circle cx="${cx}" cy="${cy}" r="${r}" fill="#1e293b"/>
+        ${paths.join("")}
+      </svg>
+      <p style="margin:0;color:#94a3b8;font-size:12px;text-align:center;line-height:1.5;">Of ${total} hands dealt${legend ? `<br/>${legend}` : ""}</p>
+    </div>`;
 }
 
 function renderGameStandingHtml(game: NightRecapGameStanding): string {
@@ -376,13 +442,8 @@ function renderStatsBlock(stats: NightRecapStats): string {
     );
   }
   if (stats.handsWon.length > 0) {
-    const wonTotal = stats.handsWon.reduce((sum, r) => sum + r.count, 0);
-    const chopNote =
-      stats.totalHands > 0 && wonTotal > stats.totalHands
-        ? `<br/><span style="color:#64748b;font-size:12px;">Primary pot winners; equal chops can exceed hands dealt</span>`
-        : "";
     funFacts.push(
-      `<li><span style="color:#94a3b8;">Hands won</span><br/>${namedCountLine(stats.handsWon)}${chopNote}</li>`
+      `<li><span style="color:#94a3b8;">Hands won</span><br/>${namedCountLine(stats.handsWon)}${renderHandsWonPie(stats)}</li>`
     );
   }
   if (stats.flopsSeen.length > 0) {
@@ -780,6 +841,7 @@ export async function sendNightRecapEmail(
       subject,
       html,
       text,
+      from: "The Poker Table Club <noreply@mail.pokertableclub.com>",
     });
     if (sent.skipped) {
       results.push({ email, status: "skipped", id: null });

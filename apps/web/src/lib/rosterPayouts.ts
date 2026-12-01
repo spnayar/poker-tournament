@@ -23,9 +23,11 @@ export function adjustPayoutsForHeadcount(opts: {
 
 /** Persist only when the headcount forces a different split. */
 export function payoutPercentsChanged(
-  before: number[],
-  after: number[]
+  before: number[] | null | undefined,
+  after: number[] | null | undefined
 ): boolean {
-  if (before.length !== after.length) return true;
-  return before.some((n, i) => n !== after[i]);
+  const a = before ?? [];
+  const b = after ?? [];
+  if (a.length !== b.length) return true;
+  return a.some((n, i) => n !== b[i]);
 }

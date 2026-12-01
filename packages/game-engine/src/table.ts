@@ -124,6 +124,10 @@ export class TableEngine {
   private postedSbSeat: number | null = null;
   private postedBbSeat: number | null = null;
   private resolvingSkipped = false;
+  /** Last seat to bet/raise (or aggressive all-in) this hand — must show when called. */
+  private lastAggressorSeat: number | null = null;
+  /** True when this hand ended via all-in runout (no further betting). */
+  private pendingAllInRunout = false;
   /** Pot layers from the last showdown / fold-win, kept after bets reset. */
   private lastAwardedPots: PotLayer[] = [];
   /**
@@ -529,6 +533,8 @@ export class TableEngine {
     this.bettingComplete = false;
     this.lastAwardedPots = [];
     this.lastHandResult = null;
+    this.lastAggressorSeat = null;
+    this.pendingAllInRunout = false;
 
     for (const p of this.players.values()) {
       if (p.eliminated) {
@@ -933,6 +939,7 @@ export class TableEngine {
         this.currentBet = player.betThisRound;
         this.lastRaiseSize = betAmount;
         this.lastFullRaiseTo = this.currentBet;
+        this.lastAggressorSeat = seatId;
         this.resetActedExcept(seatId, handSeats);
         this.reopenActionForUnmatched(handSeats);
         this.logAction(seatId, `Bet ${betAmount}`);
@@ -948,6 +955,7 @@ export class TableEngine {
         const isFullRaise = raiseSize >= this.lastRaiseSize;
         this.commitChips(player, chipsNeeded);
         this.currentBet = player.betThisRound;
+        this.lastAggressorSeat = seatId;
         if (isFullRaise) {
           this.lastRaiseSize = raiseSize;
           this.lastFullRaiseTo = this.currentBet;
@@ -965,6 +973,7 @@ export class TableEngine {
         this.commitChips(player, amount);
         if (newTotal > betToMatch) {
           this.currentBet = Math.max(this.currentBet, player.betThisRound);
+          this.lastAggressorSeat = seatId;
           const isFullRaise = raiseSize >= this.lastRaiseSize;
           if (isFullRaise) {
             this.lastRaiseSize = raiseSize;
@@ -1144,6 +1153,7 @@ export class TableEngine {
 
     const canBet = handSeats.filter((s) => !this.players.get(s)!.allIn);
     if (canBet.length <= 1 && this.phase !== "river") {
+      this.pendingAllInRunout = true;
       this.runout();
       return;
     }
@@ -1162,6 +1172,8 @@ export class TableEngine {
         this.phase = "river";
         break;
       case "river":
+        // River all-in / no further betting — flip all contested holes.
+        if (canBet.length <= 1) this.pendingAllInRunout = true;
         this.showdown();
         return;
       default:
@@ -1214,6 +1226,7 @@ export class TableEngine {
   }
 
   private runout(): void {
+    this.pendingAllInRunout = true;
     while (this.board.length < 5) {
       if (this.board.length === 0) this.dealFlop();
       else if (this.board.length === 3) this.dealTurn();
@@ -1246,7 +1259,9 @@ export class TableEngine {
       eligibleSeatIds: [...p.eligibleSeatIds],
       contributorCount: p.contributorCount,
     }));
-    const result = this.resolvePots(pots);
+    const allInRunout = this.pendingAllInRunout;
+    this.pendingAllInRunout = false;
+    const result = this.resolvePots(pots, allInRunout);
     this.phase = "hand-complete";
     this.lastHandResult = result;
     this.currentActorSeat = null;
@@ -1339,26 +1354,54 @@ export class TableEngine {
         holeCards: [...s.holeCards],
         bestHand: [...s.bestHand],
       })),
+      mustShowSeatIds: this.lastHandResult.mustShowSeatIds
+        ? [...this.lastHandResult.mustShowSeatIds]
+        : undefined,
+      canShowOrMuckSeatIds: this.lastHandResult.canShowOrMuckSeatIds
+        ? [...this.lastHandResult.canShowOrMuckSeatIds]
+        : undefined,
+      muckedSeatIds: this.lastHandResult.muckedSeatIds
+        ? [...this.lastHandResult.muckedSeatIds]
+        : undefined,
+      allInRunout: this.lastHandResult.allInRunout,
     };
   }
 
-  /** True when this seat won the last hand by fold and has not shown yet. */
+  /**
+   * True when this seat may optionally reveal: fold-win winner, or showdown
+   * seat listed in canShowOrMuckSeatIds who has not shown/mucked yet.
+   */
   canShowCards(seatId: number): boolean {
     if (this.phase !== "hand-complete") return false;
     const result = this.lastHandResult;
     if (!result) return false;
+    if (result.shownCards.some((s) => s.seatId === seatId)) return false;
+    if (result.muckedSeatIds?.includes(seatId)) return false;
+    const player = this.players.get(seatId);
+    if (!player || player.holeCards.length < 2) return false;
+
     const foldWinner = result.winners.find(
       (w) => w.seatId === seatId && w.wonByFold === true
     );
-    if (!foldWinner) return false;
+    if (foldWinner) return true;
+
+    return (result.canShowOrMuckSeatIds ?? []).includes(seatId);
+  }
+
+  canMuckCards(seatId: number): boolean {
+    if (this.phase !== "hand-complete") return false;
+    const result = this.lastHandResult;
+    if (!result) return false;
+    if (result.allInRunout) return false;
     if (result.shownCards.some((s) => s.seatId === seatId)) return false;
-    const player = this.players.get(seatId);
-    return Boolean(player && player.holeCards.length >= 2);
+    if (result.muckedSeatIds?.includes(seatId)) return false;
+    if ((result.mustShowSeatIds ?? []).includes(seatId)) return false;
+    return (result.canShowOrMuckSeatIds ?? []).includes(seatId);
   }
 
   /**
-   * Fold-win winner optionally reveals hole cards. Non-blocking: does not
-   * change phase or prevent dealing the next hand.
+   * Optional reveal (fold-win or showdown). Non-blocking: does not change
+   * phase or prevent dealing the next hand.
    */
   showCards(seatId: number): boolean {
     if (!this.canShowCards(seatId)) return false;
@@ -1383,11 +1426,30 @@ export class TableEngine {
         ...result.shownCards.filter((s) => s.seatId !== seatId),
         shown,
       ],
+      canShowOrMuckSeatIds: (result.canShowOrMuckSeatIds ?? []).filter(
+        (id) => id !== seatId
+      ),
     };
 
     // Public after optional show — include hole cards on the action log entry.
     this.logAction(seatId, "Shows", holeCards);
     this.pendingEvents.push({ type: "cardsShown", payload: shown });
+    this.emitState();
+    return true;
+  }
+
+  /** Showdown optional muck — cards stay private. */
+  muckCards(seatId: number): boolean {
+    if (!this.canMuckCards(seatId)) return false;
+    const result = this.lastHandResult!;
+    this.lastHandResult = {
+      ...result,
+      muckedSeatIds: [...(result.muckedSeatIds ?? []), seatId],
+      canShowOrMuckSeatIds: (result.canShowOrMuckSeatIds ?? []).filter(
+        (id) => id !== seatId
+      ),
+    };
+    this.logAction(seatId, "Mucks");
     this.emitState();
     return true;
   }
@@ -1430,28 +1492,26 @@ export class TableEngine {
       }));
   }
 
-  private resolvePots(pots: PotLayer[]): HandResult {
+  private resolvePots(pots: PotLayer[], allInRunout: boolean): HandResult {
     const awardRows: HandResult["winners"] = [];
-    const shownCards: HandResult["shownCards"] = [];
+    const contestedSeatIds = new Set<number>();
+    const evalBySeat = new Map<
+      number,
+      ReturnType<typeof evaluateHand>
+    >();
 
     for (let potIndex = 0; potIndex < pots.length; potIndex++) {
       const pot = pots[potIndex]!;
-      const eligible = pot.eligibleSeatIds
-        .map((seatId) => {
+      const eligible = pot.eligibleSeatIds.map((seatId) => {
+        contestedSeatIds.add(seatId);
+        let ev = evalBySeat.get(seatId);
+        if (!ev) {
           const player = this.players.get(seatId)!;
-          return evaluateHand(seatId, player.holeCards, this.board);
-        });
-
-      for (const e of eligible) {
-        if (!shownCards.find((s) => s.seatId === e.seatId)) {
-          const player = this.players.get(e.seatId)!;
-          shownCards.push({
-            seatId: e.seatId,
-            holeCards: [...player.holeCards],
-            bestHand: e.cards,
-          });
+          ev = evaluateHand(seatId, player.holeCards, this.board);
+          evalBySeat.set(seatId, ev);
         }
-      }
+        return ev;
+      });
 
       const { winners: potWinners, handName } = findPotWinners(eligible);
       const splits = splitPotAmount(pot.amount, potWinners.length);
@@ -1480,6 +1540,49 @@ export class TableEngine {
       });
     }
 
+    const contested = [...contestedSeatIds].sort((a, b) => a - b);
+    let mustShowSeatIds: number[] = [];
+    let canShowOrMuckSeatIds: number[] = [];
+    const shownCards: HandResult["shownCards"] = [];
+
+    if (allInRunout || contested.length <= 1) {
+      // All-in / uncontested: flip every contested hand.
+      mustShowSeatIds = contested;
+      for (const seatId of contested) {
+        const player = this.players.get(seatId)!;
+        const ev = evalBySeat.get(seatId)!;
+        shownCards.push({
+          seatId,
+          holeCards: [...player.holeCards],
+          bestHand: ev.cards,
+        });
+      }
+    } else {
+      // Called player (last aggressor still in) must show; others Show/Muck.
+      const aggressor =
+        this.lastAggressorSeat !== null &&
+        contestedSeatIds.has(this.lastAggressorSeat)
+          ? this.lastAggressorSeat
+          : null;
+      if (aggressor !== null) {
+        mustShowSeatIds = [aggressor];
+        canShowOrMuckSeatIds = contested.filter((id) => id !== aggressor);
+      } else {
+        // Checked down — everyone may show or muck (no forced show).
+        canShowOrMuckSeatIds = contested;
+      }
+      for (const seatId of mustShowSeatIds) {
+        const player = this.players.get(seatId)!;
+        const ev = evalBySeat.get(seatId)!;
+        shownCards.push({
+          seatId,
+          holeCards: [...player.holeCards],
+          bestHand: ev.cards,
+        });
+        this.logAction(seatId, "Shows", player.holeCards);
+      }
+    }
+
     // One Wins line per seat even when they take multiple real side pots.
     const winners = coalesceWinnerRows(awardRows);
     for (const w of winners) {
@@ -1491,7 +1594,16 @@ export class TableEngine {
 
     this.resetHandBets();
     const totalAwarded = winners.reduce((sum, w) => sum + w.amount, 0);
-    return { handNumber: this.handNumber, winners, shownCards, totalAwarded };
+    return {
+      handNumber: this.handNumber,
+      winners,
+      shownCards,
+      totalAwarded,
+      allInRunout,
+      mustShowSeatIds,
+      canShowOrMuckSeatIds,
+      muckedSeatIds: [],
+    };
   }
 
   private resetHandBets(): void {
@@ -1557,9 +1669,12 @@ export class TableEngine {
     newlyEliminated: number[]
   ): void {
     const primarySeats = this.primaryHandWinnerSeats(result);
+    // Split pots split the win (0.5 each for a 2-way chop) so pie charts sum
+    // to hands dealt.
+    const share = primarySeats.length > 0 ? 1 / primarySeats.length : 0;
     for (const seatId of primarySeats) {
       this.funStats.handsWonBySeat[seatId] =
-        (this.funStats.handsWonBySeat[seatId] ?? 0) + 1;
+        (this.funStats.handsWonBySeat[seatId] ?? 0) + share;
     }
 
     const handNumber = result.handNumber ?? this.handNumber;

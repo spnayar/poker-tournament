@@ -270,22 +270,22 @@ body {
 }
 
 .zoom-face-tile__name {
-  position: absolute;
-  left: 0.35rem;
-  bottom: 0.3rem;
-  z-index: 2;
-  max-width: calc(100% - 0.7rem);
-  padding: 0.1rem 0.4rem;
-  border-radius: 999px;
-  background: rgba(2, 6, 23, 0.72);
-  color: #f8fafc;
+  /* Names sit under the tiny thumb so they stay readable. */
+  display: block;
+  max-width: 100%;
+  margin-top: 0.15rem;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #e2e8f0;
   font-size: 9px;
-  line-height: 1.25;
-  font-weight: 500;
+  line-height: 1.15;
+  font-weight: 600;
   letter-spacing: 0.01em;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  text-align: center;
   pointer-events: none;
 }
 
@@ -293,20 +293,20 @@ body {
   High-res Meeting SDK gallery — media source for blits.
   Portaled to document.body (not inside .zoom-faces-column) so `contain: paint`
   cannot trap position:fixed into a visible float panel (blank Sanjay tile).
-  Keep a few pixels inside the viewport (not left:-10000px) so Chromium keeps
-  decoding Component View <video-player> canvases; opacity stays tiny and
-  z-index:-1 so it never paints over the table. Never visibility:hidden.
+  Keep a small in-viewport footprint so Chromium keeps decoding Component View
+  <video-player> canvases. Never visibility:hidden / z-index:-1 (stalls decode).
 */
 .zoom-faces-sdk-engine {
   position: fixed !important;
   left: 0 !important;
   top: 0 !important;
-  /* 320px engine; leave ~8px peeking into the viewport for decode. */
-  transform: translateX(calc(-100% + 8px)) !important;
-  opacity: 0.02 !important;
+  /* Gallery floor is 720px wide; leave ~12px peeking for decode. */
+  transform: translateX(calc(-100% + 12px)) scale(0.02) !important;
+  transform-origin: top left !important;
+  opacity: 0.04 !important;
   pointer-events: none !important;
   overflow: hidden !important;
-  z-index: -1 !important;
+  z-index: 0 !important;
   /* Do not use visibility:hidden — WebKit may stall canvas/video. */
 }
 

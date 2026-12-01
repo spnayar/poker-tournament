@@ -1,9 +1,12 @@
 /**
- * Custom landscape face thumbs (mock: stacked 16:9 tiles left of the table).
- * Meeting SDK still renders offscreen at its tile floor; we blit into these cells.
+ * Custom landscape face thumbs (stacked 16:9 tiles left of the table).
+ * Meeting SDK still renders offscreen; we blit into these cells.
+ *
+ * Visible thumbs are ~25% of the prior 168×95 size (~75% smaller) so the
+ * table reclaims space. SDK gallery uses Zoom's documented gallery floor.
  */
-export const ZOOM_SDK_TILE_WIDTH = 320;
-export const ZOOM_SDK_TILE_HEIGHT = 180;
+export const ZOOM_SDK_TILE_WIDTH = 720;
+export const ZOOM_SDK_TILE_HEIGHT = 411;
 
 /** Back-compat aliases. */
 export const ZOOM_SDK_VIEW_WIDTH = ZOOM_SDK_TILE_WIDTH;
@@ -12,21 +15,24 @@ export const ZOOM_SDK_VIEW_HEIGHT = ZOOM_SDK_TILE_HEIGHT;
 /** Max faces in the table column. */
 export const ZOOM_FACES_MAX = 9;
 
-/** Visible landscape thumb width (px) — column is exactly this wide. */
-export const ZOOM_FACES_TILE_WIDTH = 168;
+/** Visible landscape thumb width (px) — ~25% of prior 168. */
+export const ZOOM_FACES_TILE_WIDTH = 42;
 
 /** Visible landscape thumb height (px) — true 16:9 of TILE_WIDTH. */
-export const ZOOM_FACES_TILE_HEIGHT = 95;
+export const ZOOM_FACES_TILE_HEIGHT = 24;
 
 /** Gap between stacked thumbs (px). */
-export const ZOOM_FACES_TILE_GAP = 6;
+export const ZOOM_FACES_TILE_GAP = 4;
 
 /** Desktop faces column width (px). */
 export const ZOOM_FACES_COLUMN_WIDTH = ZOOM_FACES_TILE_WIDTH;
 
-/** Phone strip height when expanded (px) — one landscape tile + gap. */
+/** Name label under each tiny thumb (px). */
+export const ZOOM_FACES_NAME_HEIGHT = 14;
+
+/** Phone strip height when expanded (px) — one landscape tile + name + gap. */
 export const ZOOM_FACES_PHONE_STRIP_HEIGHT =
-  ZOOM_FACES_TILE_HEIGHT + ZOOM_FACES_TILE_GAP;
+  ZOOM_FACES_TILE_HEIGHT + ZOOM_FACES_NAME_HEIGHT + ZOOM_FACES_TILE_GAP;
 
 /** @deprecated use ZOOM_FACES_TILE_HEIGHT */
 export const ZOOM_FACES_CELL_HEIGHT = ZOOM_FACES_TILE_HEIGHT;
@@ -96,11 +102,19 @@ export function listVideoOnFaces(
   return out;
 }
 
-/** Stack height for N landscape thumbs including gaps. */
+/** Stack height for N landscape thumbs including name labels + gaps. */
 export function stackHeightForTiles(tileCount: number): number {
   const n = Math.max(0, Math.min(ZOOM_FACES_MAX, Math.floor(tileCount)));
   if (n <= 0) return 0;
-  return n * ZOOM_FACES_TILE_HEIGHT + (n - 1) * ZOOM_FACES_TILE_GAP;
+  const per =
+    ZOOM_FACES_TILE_HEIGHT + ZOOM_FACES_NAME_HEIGHT;
+  return n * per + (n - 1) * ZOOM_FACES_TILE_GAP;
+}
+
+/** Offscreen gallery height — Zoom Component View gallery floor × tile rows. */
+export function sdkGalleryHeight(tileCount: number): number {
+  const tiles = Math.max(1, Math.min(ZOOM_FACES_MAX, tileCount || 1));
+  return Math.max(ZOOM_SDK_TILE_HEIGHT, Math.min(960, 140 * tiles));
 }
 
 /**
@@ -121,13 +135,13 @@ export function computeZoomFacesLayout(
     Math.min(columnWidth || ZOOM_FACES_TILE_WIDTH, ZOOM_FACES_TILE_WIDTH)
   );
   const sdkWidth = ZOOM_SDK_TILE_WIDTH;
-  const sdkHeight = Math.max(ZOOM_SDK_TILE_HEIGHT, ZOOM_SDK_TILE_HEIGHT * Math.max(tileCount, 1));
+  const sdkHeight = sdkGalleryHeight(tileCount);
 
   if (tileCount === 0 || frameWidth <= 0 || columnHeight <= 0) {
     return {
       tileCount: 0,
       sdkWidth,
-      sdkHeight: ZOOM_SDK_TILE_HEIGHT,
+      sdkHeight: sdkGalleryHeight(1),
       frameWidth,
       frameHeight: 0,
       scaleX: frameWidth > 0 ? frameWidth / sdkWidth : 0,
