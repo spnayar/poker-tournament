@@ -36,6 +36,58 @@ export function formatSettleUpMethod(method: SettleUpMethod): string {
   return `${SETTLE_UP_LABELS[method.provider]}: ${method.contact}`;
 }
 
+/**
+ * Deep link for settle-up methods when we can build one.
+ * Venmo opens the app (venmo://) with https fallback for desktop mail clients.
+ */
+export function settleUpDeepLink(method: SettleUpMethod): string | null {
+  const raw = method.contact.trim();
+  if (!raw) return null;
+  if (/^https?:\/\//i.test(raw)) return raw;
+
+  if (method.provider === "VENMO") {
+    const user = raw.replace(/^@/, "").replace(/^venmo\.com\//i, "");
+    if (!user) return null;
+    // App scheme first — mobile mail clients open Venmo; others may fall through.
+    return `venmo://paycharge?txn=pay&recipients=${encodeURIComponent(user)}`;
+  }
+  if (method.provider === "PAYPAL") {
+    if (raw.includes("@") && !raw.includes("paypal.me")) {
+      return `https://www.paypal.com/paypalme/${encodeURIComponent(raw)}`;
+    }
+    const handle = raw.replace(/^@/, "").replace(/^paypal\.me\//i, "");
+    return `https://www.paypal.com/paypalme/${encodeURIComponent(handle)}`;
+  }
+  if (method.provider === "CASH_APP") {
+    const tag = raw.replace(/^\$/, "");
+    return `https://cash.app/$${encodeURIComponent(tag)}`;
+  }
+  return null;
+}
+
+function escapeAttr(s: string): string {
+  return s
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+/** HTML for a settle-up method, linking Venmo (and peers) when possible. */
+export function formatSettleUpMethodHtml(method: SettleUpMethod): string {
+  const label = SETTLE_UP_LABELS[method.provider];
+  const href = settleUpDeepLink(method);
+  const contact = escapeAttr(method.contact);
+  if (!href) return `${label}: ${contact}`;
+  const visible =
+    method.provider === "VENMO"
+      ? method.contact.startsWith("@")
+        ? contact
+        : `@${escapeAttr(method.contact.replace(/^@/, ""))}`
+      : contact;
+  return `${label}: <a href="${escapeAttr(href)}" style="color:#34d399;text-decoration:underline;">${visible}</a>`;
+}
+
 /** Validate and normalize a PATCH body for settle-up methods. */
 export function parseSettleUpMethodsInput(
   raw: unknown

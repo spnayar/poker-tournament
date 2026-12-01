@@ -16,10 +16,18 @@ import { ActionTimerControls } from "@/components/table/ActionTimerControls";
 import { ActionTimerNudge } from "@/components/table/ActionTimerNudge";
 import { DealNextHandBar } from "@/components/table/DealNextHandBar";
 import { ShowCardsControl } from "@/components/table/ShowCardsControl";
-import { SoundToggle } from "@/components/table/SoundToggle";
 import { DashboardLink } from "@/components/table/DashboardLink";
 import { HostMenu } from "@/components/table/HostMenu";
 import { ChopDialog } from "@/components/table/ChopDialog";
+import {
+  ActionReadoutOverlay,
+  type ActionReadout,
+} from "@/components/table/ActionReadoutOverlay";
+import { isPlayerActionReadout } from "@/components/table/actionReadout";
+import {
+  TableSettingsGearButton,
+  TableSettingsModal,
+} from "@/components/table/TableSettingsModal";
 import {
   ZoomMirrorProvider,
   ZoomMirrorToolbar,
@@ -31,6 +39,18 @@ import {
   playNewHandSounds,
   unlockTableSounds,
 } from "@/lib/sounds";
+import {
+  getTableFontScale,
+  setTableFontScale,
+  TABLE_FONT_SCALE_VALUES,
+  type TableFontScale,
+} from "@/lib/tableUiPreferences";
+import {
+  getTurnAlertId,
+  playTurnAlert,
+  setTurnAlertId,
+  type TurnAlertId,
+} from "@/lib/turnAlertSounds";
 import { LEDGER_DISCLAIMER } from "@/lib/utils";
 import {
   canDealNextHand,
@@ -132,6 +152,19 @@ export default function TablePage() {
   const [animateDeal, setAnimateDeal] = useState(true);
   const [viewerSeatId, setViewerSeatId] = useState<number | null>(null);
   const { enabled: soundEnabled, toggle: toggleSound } = useSoundPreference();
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [fontScale, setFontScaleState] = useState<TableFontScale>("lg");
+  const [turnAlert, setTurnAlertState] = useState<TurnAlertId>("ding");
+  const [actionReadout, setActionReadout] = useState<ActionReadout | null>(
+    null
+  );
+  const lastReadoutActionIdRef = useRef<number | null>(null);
+  const lastTurnAlertSeatRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    setFontScaleState(getTableFontScale());
+    setTurnAlertState(getTurnAlertId());
+  }, []);
   const cheeredHandRef = useRef<number | null>(null);
   const [speakingUserIds, setSpeakingUserIds] = useState<string[]>([]);
   const [zoomJoinUrl, setZoomJoinUrl] = useState<string | null>(null);
@@ -209,6 +242,39 @@ export default function TablePage() {
     cheeredHandRef.current = handKey;
     playHandEndCheer();
   }, [showHandResult, handResult]);
+
+  // Readable nonblocking action overlay from the latest player action log line.
+  useEffect(() => {
+    if (actionLog.length === 0) return;
+    const latest = actionLog[actionLog.length - 1]!;
+    if (lastReadoutActionIdRef.current === latest.id) return;
+    if (!isPlayerActionReadout(latest.action)) return;
+    lastReadoutActionIdRef.current = latest.id;
+    const name =
+      latest.displayName ||
+      tableState?.seats.find((s) => s.seatId === latest.seatId)?.displayName ||
+      "Player";
+    setActionReadout({
+      id: `action-${latest.id}`,
+      displayName: name,
+      action: latest.action,
+    });
+  }, [actionLog, tableState?.seats]);
+
+  // Subtle your-turn alert when action lands on the viewer.
+  useEffect(() => {
+    const actor = tableState?.currentActorSeat ?? null;
+    const myId = viewerSeatId;
+    if (actor == null || myId == null || actor !== myId) {
+      if (actor !== lastTurnAlertSeatRef.current) {
+        lastTurnAlertSeatRef.current = actor;
+      }
+      return;
+    }
+    if (lastTurnAlertSeatRef.current === actor) return;
+    lastTurnAlertSeatRef.current = actor;
+    playTurnAlert(turnAlert);
+  }, [tableState?.currentActorSeat, viewerSeatId, turnAlert]);
 
   const handleBoardRevealChange = useCallback((revealing: boolean) => {
     setBoardRevealing(revealing);
@@ -451,6 +517,7 @@ export default function TablePage() {
       setHandResult(result);
       setShownCards(result.shownCards);
       setShowCardsPending(false);
+      // Muck / optional show updates reuse HAND_RESULT — keep overlay up.
       const viewerSeatId = viewerSeatIdRef.current;
       if (viewerSeatId !== null) {
         const mine = result.shownCards.find((s) => s.seatId === viewerSeatId);
@@ -686,6 +753,12 @@ export default function TablePage() {
     socketRef.current.emit(ClientEvents.SHOW_CARDS);
   }
 
+  function muckShowdownCards() {
+    if (!socketRef.current || showCardsPending || gameFinished) return;
+    setShowCardsPending(true);
+    socketRef.current.emit(ClientEvents.MUCK_CARDS);
+  }
+
   function pauseBlindTimer() {
     if (!socketRef.current || timerActionLoading) return;
     setTimerActionLoading(true);
@@ -883,6 +956,13 @@ export default function TablePage() {
       )
     ) &&
     !shownCards.some((s) => s.seatId === mySeat.seatId);
+  const canShowOrMuck =
+    awaitingNextHand &&
+    mySeat !== undefined &&
+    Boolean(handResult?.canShowOrMuckSeatIds?.includes(mySeat.seatId)) &&
+    !shownCards.some((s) => s.seatId === mySeat.seatId) &&
+    !handResult?.muckedSeatIds?.includes(mySeat.seatId);
+  const showRevealControls = canShowFoldWinCards || canShowOrMuck;
   const isBetting =
     !gameFinished &&
     !handCompletePhase &&
@@ -908,7 +988,7 @@ export default function TablePage() {
   // betting / fold-win reveal / host ready / away return.
   const showFooter =
     isBetting ||
-    canShowFoldWinCards ||
+    showRevealControls ||
     awaitingHostReady ||
     iAmSatOut;
   const footerPad = showFooter ? Math.max(footerH, 52) + 8 : 0;
@@ -927,6 +1007,10 @@ export default function TablePage() {
         ["--table-footer-h" as string]: showFooter
           ? `${Math.max(footerH, 52)}px`
           : "0px",
+        ["--table-font-scale" as string]: String(
+          TABLE_FONT_SCALE_VALUES[fontScale]
+        ),
+        fontSize: `calc(1rem * var(--table-font-scale, 1))`,
       }}
       onPointerDownCapture={unlockTableSounds}
     >
@@ -961,8 +1045,24 @@ export default function TablePage() {
           />
         )}
         <DashboardLink openInNewTab={!gameFinished} />
-        <SoundToggle enabled={soundEnabled} onToggle={toggleSound} />
+        <TableSettingsGearButton onClick={() => setSettingsOpen(true)} />
       </div>
+      <TableSettingsModal
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        soundEnabled={soundEnabled}
+        onToggleSound={toggleSound}
+        fontScale={fontScale}
+        onFontScaleChange={(scale) => {
+          setTableFontScale(scale);
+          setFontScaleState(scale);
+        }}
+        turnAlert={turnAlert}
+        onTurnAlertChange={(id) => {
+          setTurnAlertId(id);
+          setTurnAlertState(id);
+        }}
+      />
       {/* Controls only — video lives in the sidebar so the table keeps height. */}
       <ZoomMirrorToolbar />
       {tableState && !connected && (
@@ -1054,9 +1154,13 @@ export default function TablePage() {
                         ]
                       : []
                   }
+                  suppressOutBadges={
+                    boardRevealing || Boolean(handResult && !showHandResult)
+                  }
                   onSkipPlayer={skipPlayer}
                   onUnskipPlayer={unskipPlayer}
                 />
+                <ActionReadoutOverlay readout={actionReadout} />
                 {showHandResult && handResult && (
                   <HandWinnerChipBurst
                     result={handResult}
@@ -1160,10 +1264,12 @@ export default function TablePage() {
                 )}
               </div>
             )}
-            {canShowFoldWinCards ? (
+            {showRevealControls ? (
               <ShowCardsControl
                 pending={showCardsPending}
                 onShow={showFoldWinCards}
+                onMuck={canShowOrMuck ? muckShowdownCards : undefined}
+                mode={canShowOrMuck ? "showdown" : "fold-win"}
               />
             ) : null}
             {iAmSatOut && mySeat ? (

@@ -67,7 +67,16 @@ export async function assertZoomFacesPublisher(
 > {
   const client = getRedis();
   if (!client) {
-    // Local/dev without Redis: cannot enforce — allow so faces still work.
+    // Production must enforce the sole publisher lock. Dev without Redis soft-allows.
+    if (process.env.NODE_ENV === "production") {
+      return {
+        ok: false,
+        status: 503,
+        code: "ZOOM_FACES_LOCK_UNAVAILABLE",
+        error:
+          "Shared Zoom faces lock unavailable. Try again shortly, or use Join Zoom for audio.",
+      };
+    }
     return { ok: true };
   }
 

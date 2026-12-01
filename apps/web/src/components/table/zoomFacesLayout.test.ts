@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
   ZOOM_FACES_MAX,
+  ZOOM_FACES_NAME_HEIGHT,
+  ZOOM_FACES_TILE_GAP,
   ZOOM_FACES_TILE_HEIGHT,
   ZOOM_FACES_TILE_WIDTH,
   ZOOM_SDK_TILE_HEIGHT,
   computeZoomFacesLayout,
   countVideoOnAttendees,
   listVideoOnFaces,
+  sdkGalleryHeight,
   stackHeightForTiles,
 } from "./zoomFacesLayout";
 
@@ -45,11 +48,14 @@ describe("listVideoOnFaces", () => {
 });
 
 describe("stackHeightForTiles", () => {
-  it("sizes stack to landscape thumbs + gaps only", () => {
+  it("sizes stack to landscape thumbs + name labels + gaps", () => {
     expect(stackHeightForTiles(0)).toBe(0);
-    expect(stackHeightForTiles(1)).toBe(ZOOM_FACES_TILE_HEIGHT);
+    expect(stackHeightForTiles(1)).toBe(
+      ZOOM_FACES_TILE_HEIGHT + ZOOM_FACES_NAME_HEIGHT
+    );
     expect(stackHeightForTiles(2)).toBe(
-      ZOOM_FACES_TILE_HEIGHT * 2 + 6
+      (ZOOM_FACES_TILE_HEIGHT + ZOOM_FACES_NAME_HEIGHT) * 2 +
+        ZOOM_FACES_TILE_GAP
     );
   });
 });
@@ -77,7 +83,8 @@ describe("computeZoomFacesLayout", () => {
       needed + 40
     );
     expect(layout.tileCount).toBe(ZOOM_FACES_MAX);
-    expect(layout.sdkHeight).toBe(ZOOM_SDK_TILE_HEIGHT * ZOOM_FACES_MAX);
+    expect(layout.sdkHeight).toBe(sdkGalleryHeight(ZOOM_FACES_MAX));
+    expect(layout.sdkHeight).toBeGreaterThanOrEqual(ZOOM_SDK_TILE_HEIGHT);
     expect(layout.frameHeight).toBe(needed);
   });
 });

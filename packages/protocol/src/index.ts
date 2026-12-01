@@ -273,8 +273,10 @@ export const ClientEvents = {
   ACTION: "player:action",
   RECONNECT: "player:reconnect",
   START_NEXT_HAND: "hand:start-next",
-  /** Fold-win winner optionally reveals hole cards (non-blocking). */
+  /** Fold-win / optional showdown reveal hole cards (non-blocking). */
   SHOW_CARDS: "hand:show-cards",
+  /** Showdown player who may muck without showing. */
+  MUCK_CARDS: "hand:muck-cards",
   /** Host: randomize seats + dealer before first deal (no auto-deal). */
   READY_SEATING: "seating:ready",
   PAUSE_BLIND_TIMER: "blind:pause",
@@ -345,6 +347,14 @@ export const HandResultSchema = z.object({
   ),
   shownCards: z.array(ShownHandSchema),
   totalAwarded: z.number().int().nonnegative(),
+  /** All-in with no more betting — everyone contested is auto-shown. */
+  allInRunout: z.boolean().optional(),
+  /** Seats that must show at showdown (e.g. called last aggressor). */
+  mustShowSeatIds: z.array(z.number().int()).optional(),
+  /** Seats that may Show or Muck (not required to show). */
+  canShowOrMuckSeatIds: z.array(z.number().int()).optional(),
+  /** Seats that chose Muck (cards stay private). */
+  muckedSeatIds: z.array(z.number().int()).optional(),
 });
 export type HandResult = z.infer<typeof HandResultSchema>;
 
@@ -682,8 +692,8 @@ export function parseSettleUpMethods(raw: unknown): SettleUpMethod[] {
 
 /** Persisted per-game fun facts for night recap (user-keyed; showdown cards only). */
 export const GameFunStatsSchema = z.object({
-  /** Primary pot winners only (largest chip share per hand). */
-  handsWonByUserId: z.record(z.string(), z.number().int().nonnegative()),
+  /** Primary pot winners only (largest chip share per hand; chops are fractional). */
+  handsWonByUserId: z.record(z.string(), z.number().nonnegative()),
   knockoutsByUserId: z.record(z.string(), z.number().int().nonnegative()),
   handsDealtByUserId: z
     .record(z.string(), z.number().int().nonnegative())

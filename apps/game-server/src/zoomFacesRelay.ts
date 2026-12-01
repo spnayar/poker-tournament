@@ -100,13 +100,13 @@ function broadcastStatus(
   publisher: ZoomFacesPublisherRecord | null
 ): void {
   const room = `tournament:${tournamentId}`;
-  // Per-socket role: publisher vs viewer vs none
+  // Per-socket role: only the claiming socket is publisher (not every tab
+  // for that userId) — prevents a second "The Poker Table Club" Meeting join.
   for (const sock of io.sockets.adapter.rooms.get(room) ?? []) {
     const s = io.sockets.sockets.get(sock);
     if (!s) continue;
-    const userId = (s.data.user as { userId?: string } | undefined)?.userId;
     let role: ZoomFacesStatus["role"] = "none";
-    if (publisher && userId === publisher.userId) role = "publisher";
+    if (publisher && s.id === publisher.socketId) role = "publisher";
     else if (publisher && subSet(tournamentId).has(s.id)) role = "viewer";
     else s.data.zoomFacesRole = "none";
     emitStatusToSocket(s, tournamentId, publisher, role);
@@ -179,7 +179,26 @@ export async function handleZoomFacesClaim(opts: {
     socketId: socket.id,
     claimedAt: Date.now(),
   };
-  await writePublisher(redis, tournamentId, record);
+  // Atomic NX claim — prevents two browsers both becoming The Poker Table Club.
+  const claimed = await redis.set(
+    zoomFacesPublisherKey(tournamentId),
+    JSON.stringify(record),
+    "EX",
+    PUBLISHER_TTL_SEC,
+    "NX"
+  );
+  if (claimed !== "OK") {
+    const winner = await readPublisher(redis, tournamentId);
+    if (winner && winner.userId !== userId) {
+      subSet(tournamentId).add(socket.id);
+      socket.data.zoomFacesRole = "viewer";
+      emitStatusToSocket(socket, tournamentId, winner, "viewer");
+      broadcastStatus(io, tournamentId, winner);
+      return;
+    }
+    // Same user won a parallel claim — refresh record.
+    await writePublisher(redis, tournamentId, record);
+  }
   subSet(tournamentId).delete(socket.id);
   socket.data.zoomFacesRole = "publisher";
   emitStatusToSocket(socket, tournamentId, record, "publisher");
@@ -234,9 +253,17 @@ export async function handleZoomFacesSubscribe(opts: {
     });
     return;
   }
-  if (publisher.userId === (socket.data.user as { userId: string }).userId) {
+  if (publisher.socketId === socket.id) {
     socket.data.zoomFacesRole = "publisher";
     emitStatusToSocket(socket, tournamentId, publisher, "publisher");
+    return;
+  }
+  // Same user, different tab/socket — view the shared relay; do not re-join SDK.
+  if (publisher.userId === (socket.data.user as { userId: string }).userId) {
+    subSet(tournamentId).add(socket.id);
+    socket.data.zoomFacesRole = "viewer";
+    emitStatusToSocket(socket, tournamentId, publisher, "viewer");
+    broadcastStatus(io, tournamentId, publisher);
     return;
   }
   subSet(tournamentId).add(socket.id);
@@ -319,10 +346,9 @@ export async function handleZoomFacesStatusRequest(opts: {
     return;
   }
   const publisher = await readPublisher(redis, tournamentId);
-  const userId = (socket.data.user as { userId: string }).userId;
   let role: ZoomFacesStatus["role"] = "none";
-  if (publisher?.userId === userId) role = "publisher";
-  else if (subSet(tournamentId).has(socket.id)) role = "viewer";
+  if (publisher && publisher.socketId === socket.id) role = "publisher";
+  else if (publisher && subSet(tournamentId).has(socket.id)) role = "viewer";
   emitStatusToSocket(socket, tournamentId, publisher, role);
 }
 

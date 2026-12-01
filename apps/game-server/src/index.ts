@@ -1631,6 +1631,34 @@ io.on("connection", (socket) => {
     }
 
     await afterAction(tournamentId, room);
+    const updated = room.table.getLastHandResult();
+    if (updated) {
+      io.to(`tournament:${tournamentId}`).emit(ServerEvents.HAND_RESULT, updated);
+    }
+  });
+
+  socket.on(ClientEvents.MUCK_CARDS, async () => {
+    const tournamentId = await redis.get(`player:${user.userId}:tournament`);
+    if (!tournamentId) return;
+
+    const room = rooms.get(tournamentId);
+    if (!room) return;
+
+    const seatId = room.seatByUserId.get(user.userId);
+    if (seatId === undefined) return;
+
+    if (!room.table.muckCards(seatId)) {
+      socket.emit(ServerEvents.ERROR, {
+        message: "Cannot muck cards right now",
+      });
+      return;
+    }
+
+    await afterAction(tournamentId, room);
+    const updated = room.table.getLastHandResult();
+    if (updated) {
+      io.to(`tournament:${tournamentId}`).emit(ServerEvents.HAND_RESULT, updated);
+    }
   });
 
   socket.on(ClientEvents.START_NEXT_HAND, async () => {

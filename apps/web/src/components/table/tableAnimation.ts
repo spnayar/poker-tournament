@@ -31,8 +31,14 @@ export const COMMUNITY_FLIP_DURATION_SEC = 0.4;
 /** Hole card deal animation duration (seconds). */
 export const HOLE_CARD_DEAL_DURATION_SEC = 0.35;
 
+/**
+ * All-in runout: pause after flipping hole cards before the board starts
+ * dealing (flop/turn/river suspense).
+ */
+export const ALL_IN_HOLE_PAUSE_MS = 1500;
+
 /** Brief pause after the last community card before showing hand result. */
-export const POST_REVEAL_PAUSE_MS = 400;
+export const POST_REVEAL_PAUSE_MS = 600;
 
 /**
  * Whether the felt should stagger a board length increase.
@@ -61,15 +67,16 @@ export function getBoardRevealSchedule(
 
   const ms = (sec: number) => Math.round(sec * 1000);
 
-  // Full board runout (e.g. preflop all-in): flop, pause, turn, pause, river.
+  // Full board runout (e.g. preflop all-in): hole pause, then flop, pause, turn, river.
   if (prevLength === 0 && nextLength === 5) {
-    const flopDone = RUNOUT_FLOP_CARD_STAGGER_SEC * 2;
+    const holePause = ALL_IN_HOLE_PAUSE_MS / 1000;
+    const flopDone = holePause + RUNOUT_FLOP_CARD_STAGGER_SEC * 2;
     const turnAt = flopDone + RUNOUT_STREET_PAUSE_SEC;
     const riverAt = turnAt + RUNOUT_STREET_PAUSE_SEC;
     return [
-      { slot: 0, delayMs: 0 },
-      { slot: 1, delayMs: ms(RUNOUT_FLOP_CARD_STAGGER_SEC) },
-      { slot: 2, delayMs: ms(RUNOUT_FLOP_CARD_STAGGER_SEC * 2) },
+      { slot: 0, delayMs: ms(holePause) },
+      { slot: 1, delayMs: ms(holePause + RUNOUT_FLOP_CARD_STAGGER_SEC) },
+      { slot: 2, delayMs: ms(holePause + RUNOUT_FLOP_CARD_STAGGER_SEC * 2) },
       { slot: 3, delayMs: ms(turnAt) },
       { slot: 4, delayMs: ms(riverAt) },
     ];
@@ -77,18 +84,20 @@ export function getBoardRevealSchedule(
 
   // Turn + river runout (board jumps 3 → 5, e.g. flop all-in).
   if (prevLength === 3 && nextLength === 5) {
+    const holePause = ALL_IN_HOLE_PAUSE_MS / 1000;
     return [
-      { slot: 3, delayMs: ms(RUNOUT_STREET_PAUSE_SEC) },
+      { slot: 3, delayMs: ms(holePause + RUNOUT_STREET_PAUSE_SEC) },
       {
         slot: 4,
-        delayMs: ms(RUNOUT_STREET_PAUSE_SEC * 2),
+        delayMs: ms(holePause + RUNOUT_STREET_PAUSE_SEC * 2),
       },
     ];
   }
 
   // River-only runout (board jumps 4 → 5, e.g. turn all-in).
   if (prevLength === 4 && nextLength === 5) {
-    return [{ slot: 4, delayMs: ms(RUNOUT_STREET_PAUSE_SEC) }];
+    const holePause = ALL_IN_HOLE_PAUSE_MS / 1000;
+    return [{ slot: 4, delayMs: ms(holePause + RUNOUT_STREET_PAUSE_SEC) }];
   }
 
   const newCount = nextLength - prevLength;

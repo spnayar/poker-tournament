@@ -124,7 +124,9 @@ describe("night recap email", () => {
   it("leads with settlement and includes settle-up methods for who is owed", () => {
     const html = buildNightRecapHtml(samplePayload());
     expect(html).toContain("Night settlement");
-    expect(html).toContain("Venmo: @alice-pays");
+    expect(html).toContain("Venmo:");
+    expect(html).toContain("@alice-pays");
+    expect(html).toContain("venmo://paycharge");
     expect(html).toContain("Zelle: 555-0100");
     expect(html).toContain("Bob");
     expect(html).toContain("Alice");
@@ -132,7 +134,8 @@ describe("night recap email", () => {
     expect(html).toContain("Night highlights");
     expect(html).toContain("Run your own game night");
     expect(html).toContain(SETTLE_UP_DISCLAIMER);
-    expect(html).toContain(LEDGER_DISCLAIMER);
+    expect(html).not.toContain(LEDGER_DISCLAIMER);
+    expect(html).toContain('aria-label="Hands won pie chart"');
     expect(html.indexOf("Night settlement")).toBeLessThan(
       html.indexOf("Night highlights")
     );

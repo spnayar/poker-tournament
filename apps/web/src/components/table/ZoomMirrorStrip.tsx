@@ -40,9 +40,9 @@ import {
   ZOOM_FACES_TILE_GAP,
   ZOOM_FACES_TILE_HEIGHT,
   ZOOM_FACES_TILE_WIDTH,
-  ZOOM_SDK_TILE_HEIGHT,
   ZOOM_SDK_TILE_WIDTH,
   listVideoOnFaces,
+  sdkGalleryHeight,
   stackHeightForTiles,
   type ZoomFaceTileModel,
 } from "./zoomFacesLayout";
@@ -199,8 +199,7 @@ export function ZoomMirrorProvider({
 
   const pinGalleryForVideoOn = useCallback(
     async (client: ZoomEmbeddedClient, count: number) => {
-      const tiles = Math.max(1, Math.min(ZOOM_FACES_MAX, count || 1));
-      const height = ZOOM_SDK_TILE_HEIGHT * tiles;
+      const height = sdkGalleryHeight(count);
       try {
         await client.setViewType?.("gallery");
       } catch {
@@ -345,11 +344,11 @@ export function ZoomMirrorProvider({
             viewSizes: {
               default: {
                 width: ZOOM_SDK_TILE_WIDTH,
-                height: ZOOM_SDK_TILE_HEIGHT,
+                height: sdkGalleryHeight(1),
               },
               ribbon: {
                 width: ZOOM_SDK_TILE_WIDTH,
-                height: ZOOM_SDK_TILE_HEIGHT * ZOOM_FACES_MAX,
+                height: sdkGalleryHeight(ZOOM_FACES_MAX),
               },
             },
             popper: { disableDraggable: true },
@@ -440,16 +439,17 @@ export function ZoomMirrorProvider({
       setRole(parsed.data.role);
 
       if (parsed.data.role === "publisher") {
-        // Only join SDK once per claim (guard against status re-broadcasts).
-        if (!clientRef.current && !joiningSdkRef.current) {
+        // Only join SDK once per claim — status re-broadcasts must not open a
+        // second Meeting SDK session (duplicate "The Poker Table Club").
+        if (clientRef.current) {
+          setJoining(false);
+          setJoined(true);
+          setExpanded(true);
+        } else if (!joiningSdkRef.current) {
           joiningSdkRef.current = true;
           void joinAsPublisher().finally(() => {
             joiningSdkRef.current = false;
           });
-        } else if (clientRef.current) {
-          setJoining(false);
-          setJoined(true);
-          setExpanded(true);
         }
       } else if (parsed.data.role === "viewer") {
         setJoining(false);
@@ -688,9 +688,13 @@ export function ZoomMirrorToolbar() {
             <button
               type="button"
               className="text-amber-300 hover:text-amber-200 underline-offset-2 hover:underline"
-              onClick={() => setExpanded(!expanded)}
+              onClick={() => {
+                // Single control: Hide Faces leaves the shared session;
+                // Show Faces claims/joins again.
+                leaveMirror();
+              }}
             >
-              {expanded ? "Hide faces" : "Show faces"}
+              Hide Faces
             </button>
           ) : (
             <button
@@ -699,7 +703,7 @@ export function ZoomMirrorToolbar() {
               className="text-amber-300 hover:text-amber-200 underline-offset-2 hover:underline disabled:opacity-50"
               onClick={startMirror}
             >
-              {joining ? "Starting faces…" : "Show table faces"}
+              {joining ? "Starting faces…" : "Show Faces"}
             </button>
           )
         ) : status.mirrorConfigured && !status.hasPasscodePlain ? (
@@ -718,15 +722,6 @@ export function ZoomMirrorToolbar() {
         ) : null}
         {joined && role === "publisher" ? (
           <span className="text-slate-500">· shared join</span>
-        ) : null}
-        {joined ? (
-          <button
-            type="button"
-            className="text-slate-500 hover:text-slate-300 underline-offset-2 hover:underline"
-            onClick={leaveMirror}
-          >
-            Leave faces
-          </button>
         ) : null}
       </div>
       {error ? (
@@ -771,27 +766,32 @@ function ZoomFaceTile({
 
   return (
     <div
-      className="zoom-face-tile"
-      style={{
-        width: ZOOM_FACES_TILE_WIDTH,
-        height: ZOOM_FACES_TILE_HEIGHT,
-      }}
+      className="zoom-face-tile-wrap"
+      style={{ width: ZOOM_FACES_TILE_WIDTH }}
     >
-      {mode === "jpeg" && jpegDataUrl ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={jpegDataUrl}
-          alt=""
-          className="zoom-face-tile__canvas"
-          draggable={false}
-        />
-      ) : (
-        <canvas
-          ref={canvasRef}
-          className="zoom-face-tile__canvas"
-          aria-hidden
-        />
-      )}
+      <div
+        className="zoom-face-tile"
+        style={{
+          width: ZOOM_FACES_TILE_WIDTH,
+          height: ZOOM_FACES_TILE_HEIGHT,
+        }}
+      >
+        {mode === "jpeg" && jpegDataUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={jpegDataUrl}
+            alt=""
+            className="zoom-face-tile__canvas"
+            draggable={false}
+          />
+        ) : (
+          <canvas
+            ref={canvasRef}
+            className="zoom-face-tile__canvas"
+            aria-hidden
+          />
+        )}
+      </div>
       <span className="zoom-face-tile__name" title={face.displayName}>
         {face.displayName}
       </span>
@@ -833,10 +833,7 @@ export function ZoomMirrorFacesFrame() {
             aria-hidden
             style={{
               width: ZOOM_SDK_TILE_WIDTH,
-              height: Math.max(
-                ZOOM_SDK_TILE_HEIGHT,
-                ZOOM_SDK_TILE_HEIGHT * Math.max(faces.length, 1)
-              ),
+              height: sdkGalleryHeight(faces.length),
             }}
           >
             <div

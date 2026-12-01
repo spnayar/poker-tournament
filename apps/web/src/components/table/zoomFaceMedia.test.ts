@@ -44,6 +44,20 @@ describe("findSdkMediaForName", () => {
     expect(media).toBe(canvas);
   });
 
+  it("matches Component View aria-label with host suffix", () => {
+    const root = document.createElement("div");
+    const player = document.createElement("video-player");
+    player.setAttribute("aria-label", "Video for Sanjay Nayar (Host)");
+    player.id = "zoom-sdk-video-player-thumbnail-42";
+    const canvas = document.createElement("canvas");
+    canvas.width = 320;
+    canvas.height = 180;
+    player.appendChild(canvas);
+    root.appendChild(player);
+
+    expect(findSdkMediaForName(root, "Sanjay Nayar", 42)).toBe(canvas);
+  });
+
   it("finds Component View video-player by Zoom userId", () => {
     const root = document.createElement("div");
     const player = document.createElement("video-player");
